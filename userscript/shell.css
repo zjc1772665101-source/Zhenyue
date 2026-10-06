@@ -1,0 +1,58 @@
+:host { color-scheme: light dark; }
+.bd-shell {
+  position: fixed;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  max-width: 100vw;
+  height: 100vh;
+  height: 100dvh;
+  background: #fff;
+  border-left: 1px solid #c8cbd0;
+  z-index: 2147483646;
+  container-type: inline-size;
+  container-name: bd-sidebar;
+  pointer-events: auto;
+  font-family: "Microsoft YaHei", sans-serif;
+}
+.bd-app { height: 100%; width: 100%; min-width: 0; position: relative; contain: layout; }
+.bd-shell[hidden], .bd-launcher[hidden] { display: none !important; }
+.bd-resize {
+  position: absolute;
+  left: -4px;
+  top: 0;
+  bottom: 0;
+  width: 8px;
+  cursor: ew-resize;
+  touch-action: none;
+  z-index: 5;
+}
+.bd-resize:focus-visible { outline: 2px solid #00aeec; outline-offset: -2px; }
+.bd-launcher {
+  all: initial;
+  position: fixed;
+  bottom: 24px;
+  right: 16px;
+  padding: 10px 14px;
+  border: 1px solid #009ed3;
+  border-radius: 6px;
+  background: #00aeec;
+  color: white;
+  font: 600 14px/1.3 "Microsoft YaHei", sans-serif;
+  cursor: pointer;
+  pointer-events: auto;
+  z-index: 2147483647;
+}
+.bd-launcher:hover { background: #009ed3; }
+.bd-launcher:focus-visible { outline: 2px solid #fb7299; outline-offset: 3px; }
+.bd-app .brand-name { background: none; -webkit-text-fill-color: var(--accent); }
+.bd-app .brand-actions { gap: 4px; }
+.bd-app .accordion-body { min-width: 0; }
+.bd-app .version-tag { white-space: nowrap; font-size: 10px; }
+@container bd-sidebar (max-width: 380px) {
+  .bd-app .brand-sub { display: none; }
+  .bd-app .brand-name { white-space: nowrap; }
+  .bd-app .history-toggle-btn { white-space: nowrap; }
+  .bd-app .brand-actions { gap: 3px; }
+  .bd-app .version-tag { padding-inline: 3px; }
+}

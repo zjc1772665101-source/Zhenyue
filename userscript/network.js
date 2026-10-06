@@ -1,0 +1,126 @@
+export const RESOURCE_PREFIX = "bili-digest-resource:/";
+
+export function isBiliRequest(url) {
+  const host = new URL(url).hostname;
+  return ["bilibili.com", "hdslb.com", "bilivideo.com", "bilivideo.cn"].some(domain => host === domain || host.endsWith(`.${domain}`));
+}
+
+function parseHeaders(raw = "") {
+  const headers = new Headers();
+  for (const line of raw.split(/\r?\n/)) {
+    const index = line.indexOf(":");
+    if (index > 0) {
+      try { headers.append(line.slice(0, index).trim(), line.slice(index + 1).trim()); } catch { /* 忽略无效代理头 */ }
+    }
+  }
+  return headers;
+}
+
+/** 保持标准 fetch/Response 接口，把请求交给 Tampermonkey 后台避免 CORS。 */
+export function createUserscriptFetch(gmRequest, resources = {}) {
+  return async function userscriptFetch(input, init = {}) {
+    const url = typeof input === "string" ? input : input.url || String(input);
+    if (url.startsWith(RESOURCE_PREFIX)) {
+      const path = url.slice(RESOURCE_PREFIX.length);
+      if (!Object.hasOwn(resources, path)) return new Response("Resource not found", { status: 404 });
+      return new Response(resources[path], { headers: { "Content-Type": "text/plain; charset=utf-8" } });
+    }
+    const parsed = new URL(url);
+    if (parsed.protocol !== "https:" && !(parsed.protocol === "http:" && ["localhost", "127.0.0.1", "[::1]"].includes(parsed.hostname))) {
+      throw new Error("只允许 HTTPS 接口和本机回环 HTTP 地址");
+    }
+    const signal = init.signal;
+    if (signal?.aborted) throw new DOMException("请求已取消", "AbortError");
+    const bili = isBiliRequest(url);
+    const headers = Object.fromEntries(new Headers(init.headers).entries());
+    if (bili) {
+      headers.Referer = "https://www.bilibili.com/";
+      headers["Accept-Language"] = "zh-CN,zh;q=0.9,en;q=0.8";
+      headers["Cache-Control"] = "no-cache";
+      headers.Pragma = "no-cache";
+    }
+    let streamRequest = false;
+    if (typeof init.body === "string") {
+      try { streamRequest = JSON.parse(init.body).stream === true; } catch { /* 非 JSON 请求体 */ }
+    }
+    return new Promise((resolve, reject) => {
+      let handle;
+      let resolved = false;
+      let finished = false;
+      let pendingStream;
+      let streamReader;
+      let streamController;
+      const cleanup = () => signal?.removeEventListener("abort", abort);
+      const fail = error => {
+        if (finished) return;
+        finished = true;
+        cleanup();
+        if (resolved) streamController?.error(error);
+        else reject(error);
+      };
+      const abort = () => {
+        fail(new DOMException("请求已取消", "AbortError"));
+        handle?.abort();
+        streamReader?.cancel().catch(() => {});
+      };
+      const responseOptions = response => ({ status: response.status, statusText: response.statusText || "", headers: parseHeaders(response.responseHeaders) });
+      const startStream = response => {
+        if (resolved || finished) return;
+        if (response.response?.getReader) pendingStream = response.response;
+        if (!pendingStream || !(response.status >= 100)) return;
+        if ([204, 205, 304].includes(response.status)) {
+          finished = true;
+          cleanup();
+          pendingStream.cancel().catch(() => {});
+          resolve(new Response(null, responseOptions(response)));
+          return;
+        }
+        const body = new ReadableStream({
+          start(controller) { streamController = controller; streamReader = pendingStream.getReader(); },
+          async pull(controller) {
+            try {
+              const { done, value } = await streamReader.read();
+              if (finished) return;
+              if (done) { finished = true; cleanup(); controller.close(); }
+              else controller.enqueue(typeof value === "string" ? new TextEncoder().encode(value) : value);
+            } catch (error) { fail(error); }
+          },
+          cancel() {
+            finished = true;
+            cleanup();
+            handle?.abort();
+            return streamReader?.cancel().catch(() => {});
+          },
+        });
+        resolved = true;
+        resolve(new Response(body, responseOptions(response)));
+      };
+      signal?.addEventListener("abort", abort, { once: true });
+      try {
+        handle = gmRequest({
+          url, method: init.method || "GET", headers, data: init.body,
+          anonymous: !bili, nocache: true,
+          responseType: streamRequest ? "stream" : "arraybuffer",
+          onloadstart: response => { if (streamRequest) startStream(response); },
+          onreadystatechange: response => { if (streamRequest) startStream(response); },
+          onload(response) {
+            if (finished || resolved) return;
+            if (streamRequest) startStream(response);
+            if (resolved) return;
+            try {
+              if (!(response.status >= 100)) throw new Error("油猴请求没有返回有效 HTTP 状态");
+              const payload = response.response ?? response.responseText ?? "";
+              finished = true;
+              cleanup();
+              resolve(new Response([204, 205, 304].includes(response.status) ? null : payload, responseOptions(response)));
+            } catch (error) { finished = false; fail(error); }
+          },
+          onerror: () => fail(new Error("跨域请求失败，请检查接口地址、网络和油猴的 @connect 授权")),
+          ontimeout: () => fail(new DOMException("请求超时", "TimeoutError")),
+          onabort: () => fail(new DOMException("请求已取消", "AbortError")),
+        });
+        if (signal?.aborted) abort();
+      } catch (error) { fail(error); }
+    });
+  };
+}

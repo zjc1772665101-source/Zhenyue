@@ -45,6 +45,15 @@ const REQUIRED_FILES = [
   "icons/icon128.png",
   "README.md",
   "LICENSE",
+  "userscript/main.js",
+  "userscript/storage.js",
+  "userscript/network.js",
+  "userscript/bridge.js",
+  "userscript/shell.css",
+  "scripts/build-userscript.mjs",
+  "tests/userscript.test.js",
+  "docs/油猴版.md",
+  "userscript/export-extension-data.js",
 ];
 
 const JS_FILES = [
@@ -61,6 +70,13 @@ const JS_FILES = [
   "lib/markdown.js",
   "lib/typography.js",
   "lib/settings-transfer.js",
+  "userscript/main.js",
+  "userscript/storage.js",
+  "userscript/network.js",
+  "userscript/bridge.js",
+  "scripts/build-userscript.mjs",
+  "tests/userscript.test.js",
+  "userscript/export-extension-data.js",
 ];
 
 function fail(message) {

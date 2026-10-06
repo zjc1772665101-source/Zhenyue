@@ -7,7 +7,9 @@
     "test": "node test/run-all.js",
     "check": "node test/check-syntax.js",
     "package": "node test/package-zip.js",
-    "verify-bili": "node test/verify-bili.js"
+    "verify-bili": "node test/verify-bili.js",
+    "userscript": "node scripts/build-userscript.mjs",
+    "test:userscript": "node --test tests/userscript.test.js tests/ai.test.js"
   },
   "keywords": [
     "bilibili",
@@ -16,5 +18,8 @@
     "whisper",
     "digest"
   ],
-  "license": "MIT"
+  "license": "MIT",
+  "devDependencies": {
+    "esbuild": "0.28.2"
+  }
 }

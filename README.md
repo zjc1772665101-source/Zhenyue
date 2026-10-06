@@ -46,6 +46,12 @@ Bili Digest 是一个 Chrome 侧边栏扩展：在你看 B站视频的同时，�
 
 ## 安装
 
+### Tampermonkey 完整油猴版
+
+油猴版保留字幕、翻译、概览、流式问答、笔记、历史、Groq 转写和排版设置，支持页面内可收起侧栏与完整数据备份。安装及迁移说明见 [油猴版文档](docs/油猴版.md)。运行 `npm install`、`npm run userscript` 可生成 `dist/bili-digest-plus.user.js`；安装生成脚本不需要 Node.js。
+
+### Chrome 扩展版
+
 1. 下载本仓库（Code → Download ZIP 或 `git clone`），解压到一个**长期保留**的目录；
 2. 打开 Chrome，访问 `chrome://extensions`；
 3. 打开右上角「开发者模式」；
