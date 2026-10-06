@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { runInNewContext } from "node:vm";
-import { createUserscriptStorage, createDataBackup, parseDataBackup, mergeRestoredData, STORAGE_PREFIX } from "../userscript/storage.js";
+import { createUserscriptStorage, createDataBackup, parseDataBackup, mergeRestoredData, applyDataSafely, STORAGE_PREFIX } from "../userscript/storage.js";
 import { createUserscriptFetch, RESOURCE_PREFIX } from "../userscript/network.js";
 import { createChromeBridge } from "../userscript/bridge.js";
 
@@ -245,4 +245,91 @@ test("原扩展迁移工具只读取数据，默认排除旧供应商密钥和 c
   assert.ok(!exported.includes("outside"));
   assert.equal(original.settings.aiApiKey, "fixture-ai");
   assert.equal(parseDataBackup(exported).data["notes:BV1xx411c7mD"][0].text, "笔记");
+});
+
+test("备份时间字段拒绝 HTML 属性注入，数值字符串规范化", () => {
+  const backup = data => JSON.stringify({ format: "bili-digest-userscript-data", version: 1, data });
+  assert.throws(() => parseDataBackup(backup({ "notes:BV1xx411c7mD": [{ id: "n", text: "note", timestamp: '0" autofocus onfocus=alert(1)' }] })), /数值无效/);
+  assert.throws(() => parseDataBackup(backup({ "digest:BV1xx411c7mD:1:zh": { keyQuotes: [{ text: "quote", time: '0" onclick=alert(1)' }] } })), /数值无效/);
+  const parsed = parseDataBackup(backup({ "notes:BV1xx411c7mD": [{ id: "n", text: "note", timestamp: "12.5", page: "2", url: "javascript:alert(1)" }] }));
+  assert.equal(parsed.data["notes:BV1xx411c7mD"][0].timestamp, 12.5);
+  assert.match(parsed.data["notes:BV1xx411c7mD"][0].url, /^https:\/\/www.bilibili.com\/video\//);
+});
+
+test("空密钥也属于会覆盖当前密钥的备份", () => {
+  const payload = { format: "bili-digest-userscript-data", version: 1, data: { settings: { aiApiKey: "" } } };
+  assert.equal(parseDataBackup(JSON.stringify(payload)).includesApiKeys, true);
+});
+
+test("备份拒绝不匹配的视频、无效字幕和未知对话角色", () => {
+  for (const data of [
+    { "notes:BV1xx411c7mD": [{ id: "n", videoId: "BV1Q541167Qg", text: "note" }] },
+    { "transcript:BV1xx411c7mD:1:zh": { segments: [{ from: 2, to: 1, content: "text" }] } },
+    { "chat:BV1xx411c7mD:1": [{ role: "system", content: "untrusted" }] },
+  ]) assert.throws(() => parseDataBackup(JSON.stringify({ format: "bili-digest-userscript-data", version: 1, data })), /无效|不匹配|早于/);
+});
+
+test("大对象不驻留缓存，批量读取不加载恢复快照", async () => {
+  const fixture = gmFixture();
+  const gm = fixture.instance("perf");
+  const storage = createUserscriptStorage(gm);
+  gm.setValue(STORAGE_PREFIX + "__restoreBackup", { large: "x".repeat(200_000) });
+  for (let index = 0; index < 60; index++) gm.setValue(STORAGE_PREFIX + "cache:" + index, { body: "x".repeat(70_000) });
+  const bulk = await storage.local.get(null);
+  assert.equal(bulk.__restoreBackup, undefined);
+  assert.deepEqual(storage.cacheStats(), { entries: 0, bytes: 0 });
+  for (let index = 0; index < 60; index++) await storage.local.get("cache:" + index);
+  assert.deepEqual(storage.cacheStats(), { entries: 0, bytes: 0 });
+  assert.equal((await storage.local.get("__restoreBackup")).__restoreBackup.large.length, 200_000);
+  storage.dispose();
+});
+
+test("小对象缓存有上限，重复保存不写入或广播", async () => {
+  const fixture = gmFixture();
+  const storage = createUserscriptStorage(fixture.instance("perf"));
+  let notifications = 0;
+  storage.onChanged.addListener(() => notifications++);
+  for (let index = 0; index < 60; index++) await storage.local.set({ ["small:" + index]: { data: "x".repeat(16_000) } });
+  assert.ok(storage.cacheStats().entries <= 32);
+  assert.ok(storage.cacheStats().bytes <= 1024 * 1024);
+  const previous = notifications;
+  await storage.local.set({ "small:59": { data: "x".repeat(16_000) } });
+  assert.equal(notifications, previous);
+  storage.dispose();
+});
+
+test("回退先写后删，写入失败自动补偿回原数据", async () => {
+  const fixture = gmFixture();
+  const storage = createUserscriptStorage(fixture.instance("rollback"));
+  const original = { settings: { aiModel: "current" }, "notes:BV1xx411c7mD": [{ id: "new", text: "keep" }] };
+  await storage.local.set(original);
+  const events = [];
+  let failOnce = true;
+  const local = {
+    get: storage.local.get,
+    async set(values) { events.push("set"); if (failOnce) { failOnce = false; throw new Error("write fixture"); } await storage.local.set(values); },
+    async remove(keys) { events.push("remove"); await storage.local.remove(keys); },
+  };
+  await assert.rejects(applyDataSafely(local, { settings: { aiModel: "old" } }), /已自动回退/);
+  assert.equal(events[0], "set");
+  assert.deepEqual(await storage.local.get(null), original);
+  await applyDataSafely(storage.local, { settings: { aiModel: "restored" } });
+  assert.equal((await storage.local.get(null))["notes:BV1xx411c7mD"], undefined);
+  storage.dispose();
+});
+
+test("GM 流式回调中的非法 HTTP 状态会拒绝请求而非悬挂", async () => {
+  const incoming = new ReadableStream({ start(controller) { controller.close(); } });
+  const fetch = createUserscriptFetch(options => {
+    queueMicrotask(() => options.onloadstart({ status: 700, response: incoming }));
+    return { abort() {} };
+  });
+  await assert.rejects(fetch("https://api.example.com/v1", { body: '{"stream":true}' }), /status|range/i);
+});
+
+test("没有 AbortSignal 的请求也有总超时并取消 GM", async () => {
+  let aborted = false;
+  const fetch = createUserscriptFetch(() => ({ abort() { aborted = true; } }), {}, { timeoutMs: 10 });
+  await assert.rejects(fetch("https://api.example.com/v1"), { name: "TimeoutError" });
+  assert.equal(aborted, true);
 });

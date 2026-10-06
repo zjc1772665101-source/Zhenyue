@@ -17,7 +17,7 @@ function parseHeaders(raw = "") {
 }
 
 /** 保持标准 fetch/Response 接口，把请求交给 Tampermonkey 后台避免 CORS。 */
-export function createUserscriptFetch(gmRequest, resources = {}) {
+export function createUserscriptFetch(gmRequest, resources = {}, { timeoutMs = 600_000 } = {}) {
   return async function userscriptFetch(input, init = {}) {
     const url = typeof input === "string" ? input : input.url || String(input);
     if (url.startsWith(RESOURCE_PREFIX)) {
@@ -50,13 +50,17 @@ export function createUserscriptFetch(gmRequest, resources = {}) {
       let pendingStream;
       let streamReader;
       let streamController;
-      const cleanup = () => signal?.removeEventListener("abort", abort);
+      let timer;
+      const cleanup = () => { clearTimeout(timer); signal?.removeEventListener("abort", abort); };
       const fail = error => {
         if (finished) return;
         finished = true;
         cleanup();
         if (resolved) streamController?.error(error);
         else reject(error);
+        handle?.abort();
+        if (streamReader) streamReader.cancel().catch(() => {});
+        else pendingStream?.cancel?.().catch(() => {});
       };
       const abort = () => {
         fail(new DOMException("请求已取消", "AbortError"));
@@ -66,13 +70,15 @@ export function createUserscriptFetch(gmRequest, resources = {}) {
       const responseOptions = response => ({ status: response.status, statusText: response.statusText || "", headers: parseHeaders(response.responseHeaders) });
       const startStream = response => {
         if (resolved || finished) return;
+        try {
         if (response.response?.getReader) pendingStream = response.response;
         if (!pendingStream || !(response.status >= 100)) return;
         if ([204, 205, 304].includes(response.status)) {
+          const wrappedResponse = new Response(null, responseOptions(response));
           finished = true;
           cleanup();
           pendingStream.cancel().catch(() => {});
-          resolve(new Response(null, responseOptions(response)));
+          resolve(wrappedResponse);
           return;
         }
         const body = new ReadableStream({
@@ -92,10 +98,13 @@ export function createUserscriptFetch(gmRequest, resources = {}) {
             return streamReader?.cancel().catch(() => {});
           },
         });
+        const wrappedResponse = new Response(body, responseOptions(response));
         resolved = true;
-        resolve(new Response(body, responseOptions(response)));
+        resolve(wrappedResponse);
+        } catch (error) { fail(error); }
       };
       signal?.addEventListener("abort", abort, { once: true });
+      timer = setTimeout(() => fail(new DOMException("请求超时", "TimeoutError")), timeoutMs);
       try {
         handle = gmRequest({
           url, method: init.method || "GET", headers, data: init.body,

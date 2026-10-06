@@ -3,7 +3,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { build } from "esbuild";
 
-export const USERSCRIPT_VERSION = "0.5.2";
+export const USERSCRIPT_VERSION = "0.5.3";
 const defaultRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
 function replaceOnce(source, from, to) {
@@ -82,7 +82,7 @@ export async function buildUserscript({ root = defaultRoot, outfile = path.join(
     source = replaceOnce(source, "const res = await requestLocalFontList();", "const res = await requestLocalFontList(chrome);\n    if (!res.granted) throw new Error(res.supported ? res.error : '当前浏览器不支持本机字体枚举，请使用内置字体预设。');");
     source = replaceOnce(source, "setInterval(detectVideo, 2000);", "setInterval(() => { if (isPanelOpen()) detectVideo(); }, 2000);");
     source = replaceOnce(source, "if (state.video?.bvid) {\n    syncPlaybackTime();", "if (isPanelOpen() && state.video?.bvid) {\n    syncPlaybackTime();");
-    return source + `\nexport function refreshUserscriptPanel() { detectVideo(); }\nchrome.storage.onChanged.addListener((changes, area, remote) => {\n  if (changes.theme) applyTheme(changes.theme.newValue);\n  if (remote && changes.settings) loadSettings();\n  if (remote && state.currentTab === 'notes' && Object.keys(changes).some(key => key.startsWith('notes:'))) refreshNotes();\n});\n`;
+    return source + `\nexport function refreshUserscriptPanel() { detectVideo(); }\nexport async function refreshUserscriptSettings() { await loadSettings(); await loadTheme(); }\nchrome.storage.onChanged.addListener((changes, area, remote) => {\n  if (changes.theme) applyTheme(changes.theme.newValue);\n  if (remote && changes.settings) loadSettings();\n  if (remote && state.currentTab === 'notes' && Object.keys(changes).some(key => key.startsWith('notes:'))) refreshNotes();\n});\n`;
   });
   const main = await bundle(root, "userscript/main.js");
   const wrap = code => `function(env) { const {chrome, fetch, document, window, navigator, pageWindow, isPanelOpen} = env;\n${code}\nreturn __bundle;\n}`;

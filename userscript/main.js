@@ -1,4 +1,4 @@
-import { createUserscriptStorage, createDataBackup, parseDataBackup, mergeRestoredData } from "./storage.js";
+import { createUserscriptStorage, createDataBackup, parseDataBackup, mergeRestoredData, applyDataSafely } from "./storage.js";
 import { createUserscriptFetch } from "./network.js";
 import { createChromeBridge } from "./bridge.js";
 
@@ -124,10 +124,13 @@ function start() {
   });
   const baseEnvironment = {
     fetch: fetchAdapter, navigator: clipboardNavigator,
-    document, window: nativeWindow, pageWindow, isPanelOpen: () => opened,
+    document, window: nativeWindow, pageWindow, isPanelOpen: () => opened && !document.hidden,
   };
   FEATURES.background({ ...baseEnvironment, chrome: bridge.background });
   FEATURES.content({ ...baseEnvironment, document: contentDocument, chrome: bridge.content });
+  document.addEventListener("visibilitychange", () => {
+    if (opened && !document.hidden) panelApi?.refreshUserscriptPanel();
+  });
 
   const download = (text, filename) => {
     const url = URL.createObjectURL(new Blob([text], { type: "application/json;charset=utf-8" }));
@@ -167,6 +170,15 @@ function start() {
     status.setAttribute("role", "status");
     row.append(exportButton, importButton, fileInput);
     body.append(hint, row, status);
+    let dataOperationPending = false;
+    const setDataOperation = active => {
+      dataOperationPending = active;
+      for (const button of row.querySelectorAll("button")) button.disabled = active;
+    };
+    const updateSettings = async settings => {
+      const result = await bridge.sidepanel.runtime.sendMessage({ action: "setSettings", settings });
+      if (result?.success === false) throw new Error(result.error);
+    };
     exportButton.addEventListener("click", async () => {
       try {
         const values = await storage.local.get(null);
@@ -178,7 +190,8 @@ function start() {
     importButton.addEventListener("click", () => fileInput.click());
     fileInput.addEventListener("change", async () => {
       const file = fileInput.files?.[0];
-      if (!file) return;
+      if (!file || dataOperationPending) return;
+      setDataOperation(true);
       try {
         if (file.size > 50 * 1024 * 1024) throw new Error("完整备份文件超过 50 MB");
         const restored = parseDataBackup(await file.text());
@@ -187,16 +200,11 @@ function start() {
         const safetyBackup = createDataBackup(current, { includeApiKeys: true });
         await storage.local.set({ "__restoreBackup": safetyBackup });
         const values = mergeRestoredData(current, restored.data);
-        if (values.settings) {
-          const result = await bridge.sidepanel.runtime.sendMessage({ action: "setSettings", settings: values.settings });
-          if (result?.success === false) throw new Error(result.error);
-          delete values.settings;
-          delete values.contentDisplayConfig;
-        }
-        await storage.local.set(values);
+        await applyDataSafely(storage.local, { ...current, ...values }, updateSettings);
+        await panelApi?.refreshUserscriptSettings();
         status.textContent = "恢复完成，已保留恢复前快照；刷新页面查看恢复结果。";
       } catch (error) { status.textContent = `恢复失败：${error.message}`; }
-      finally { fileInput.value = ""; }
+      finally { fileInput.value = ""; setDataOperation(false); }
     });
     const rollback = document.createElement("button");
     rollback.type = "button";
@@ -205,16 +213,18 @@ function start() {
     rollback.textContent = "撤销上次恢复";
     row.append(rollback);
     rollback.addEventListener("click", async () => {
+      if (dataOperationPending) return;
+      setDataOperation(true);
       try {
         const { __restoreBackup } = await storage.local.get("__restoreBackup");
         if (!__restoreBackup?.data) throw new Error("没有可撤销的恢复记录");
         if (!nativeWindow.confirm("撤销会恢复上次导入前的数据，导入后新增的笔记等改动会被回退。是否继续？")) return;
-        const values = await storage.local.get(null);
-        await storage.local.remove(Object.keys(values).filter(key => DATA_KEYS_FOR_ROLLBACK.test(key)));
-        await storage.local.set(__restoreBackup.data);
+        await applyDataSafely(storage.local, __restoreBackup.data, updateSettings);
+        await panelApi?.refreshUserscriptSettings();
         await storage.local.remove("__restoreBackup");
         status.textContent = "已撤销上次恢复，请刷新页面。";
       } catch (error) { status.textContent = error.message; }
+      finally { setDataOperation(false); }
     });
   };
   const mount = () => {
@@ -246,12 +256,13 @@ function start() {
   };
   function setOpen(value) {
     opened = Boolean(value);
+    const alreadyMounted = mounted;
     if (opened) mount();
     shell.hidden = !opened;
     launcher.hidden = opened;
     launcher.setAttribute("aria-expanded", String(opened));
     host.dataset.open = String(opened);
-    if (opened) panelApi?.refreshUserscriptPanel();
+    if (opened && alreadyMounted) panelApi?.refreshUserscriptPanel();
     if (!opened) launcher.focus();
   }
   launcher.addEventListener("click", () => setOpen(true));
@@ -278,6 +289,7 @@ function start() {
   resize.addEventListener("keydown", event => {
     if (!["ArrowLeft", "ArrowRight"].includes(event.key)) return;
     event.preventDefault();
+    event.stopPropagation();
     const width = setWidth(parseFloat(shell.style.width) + (event.key === "ArrowLeft" ? 20 : -20));
     GM_setValue("bili-digest:userscript:ui", { width });
   });
@@ -291,11 +303,10 @@ function start() {
   });
   // 阻止页面播放器快捷键处理侧栏中的输入；不干预侧栏自己的快捷键。
   root.addEventListener("keydown", event => {
-    if (event.target.matches("input, textarea, select, [contenteditable=true]")) event.stopPropagation();
+    if (app.contains(event.target) || resize.contains(event.target)) event.stopPropagation();
   });
   nativeWindow.addEventListener("pagehide", event => { if (!event.persisted) storage.dispose(); });
 }
 
-const DATA_KEYS_FOR_ROLLBACK = /^(?:settings|theme|videoHistory|contentDisplayConfig|(?:notes|transcript|asr_transcript|active_track|translation|digest|chat):.+)$/;
 if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", start, { once: true });
 else start();
