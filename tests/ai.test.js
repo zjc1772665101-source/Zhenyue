@@ -427,3 +427,49 @@ test("流式兼容重试沿用原超时预算", async () => {
     assert.equal(signals[0], signals[1]);
   });
 });
+
+test("ClinePass 包装的非流式 JSON 概览直接读取 data.choices，不额外请求", async () => {
+  let calls = 0;
+  await withFixtureFetch(async () => {
+    calls++;
+    return jsonResponse({ success: true, data: { choices: [{ message: {
+      content: '{"summary":"视频概览","chapters":[]}', reasoning_content: "思考",
+    }, finish_reason: "stop" }] } });
+  }, async () => {
+    const result = await requestAiCompletion(COMPAT_CONFIG, MESSAGES, { json: true });
+    assert.deepEqual(parseLooseJson(result), { summary: "视频概览", chapters: [] });
+    assert.equal(calls, 1);
+  });
+});
+
+test("ClinePass 包装失败及内部错误保留原因，不把其 data 当答案", async () => {
+  for (const payload of [
+    { success: false, message: "订阅已过期", data: { choices: [{ message: { content: "不能返回" } }] } },
+    { success: true, data: { error: { message: "模型路由失败" } } },
+  ]) {
+    await withFixtureFetch(async () => jsonResponse(payload), async () => {
+      await assert.rejects(requestAiCompletion(COMPAT_CONFIG, MESSAGES), /订阅已过期|模型路由失败/);
+    });
+  }
+});
+
+test("标准顶层 choices 优先于附加 data 元数据", async () => {
+  await withFixtureFetch(async () => jsonResponse({ choices: [{ message: { content: "标准答案" } }],
+    data: { choices: [{ message: { content: "附加数据" } }] },
+  }), async () => {
+    assert.equal(await requestAiCompletion(COMPAT_CONFIG, MESSAGES), "标准答案");
+  });
+});
+
+test("流式请求收到包装 JSON 及包装 SSE 均支持 data.choices", async () => {
+  for (const response of [
+    jsonResponse({ success: true, data: { choices: [{ message: { content: "你好" } }] } }),
+    sseResponse([{ success: true, data: { choices: [{ delta: { content: "你好" } }] } }]),
+  ]) {
+    await withFixtureFetch(async () => response, async () => {
+      const chunks = [];
+      assert.equal(await requestAiCompletionStream(COMPAT_CONFIG, MESSAGES, { onDelta: delta => chunks.push(delta) }), "你好");
+      assert.deepEqual(chunks, ["你好"]);
+    });
+  }
+});
