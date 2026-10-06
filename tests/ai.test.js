@@ -276,3 +276,154 @@ test("parseLooseJson 容忍前后多余文本", () => {
   assert.deepEqual(parseLooseJson('说明文字 {"a": 1} 尾巴'), { a: 1 });
   assert.throws(() => parseLooseJson("没有 JSON"), /无法解析/);
 });
+
+const COMPAT_CONFIG = {
+  apiKey: "sk-fixture-secret", baseUrl: "https://api.example.com/v1",
+  model: "fixture-model", kind: "openai", thinkingLevel: "default",
+};
+
+function jsonResponse(payload) {
+  return new Response(JSON.stringify(payload), { headers: { "Content-Type": "application/json" } });
+}
+
+function sseResponse(events) {
+  const text = events.map(event => `data: ${JSON.stringify(event)}\r\n\r\n`).join("") + "data: [DONE]";
+  const bytes = new TextEncoder().encode(text);
+  return new Response(new ReadableStream({
+    start(controller) {
+      // 逐字节分片同时覆盖跨块中文 UTF-8 和 SSE 边界。
+      for (const byte of bytes) controller.enqueue(new Uint8Array([byte]));
+      controller.close();
+    },
+  }), { headers: { "Content-Type": "text/event-stream" } });
+}
+
+async function withFixtureFetch(fetcher, task) {
+  const previous = globalThis.fetch;
+  globalThis.fetch = fetcher;
+  try { await task(); } finally { globalThis.fetch = previous; }
+}
+
+test("非流式空正文只回退一次，JSON 概览由 prompt 约束并拼接最终正文", async () => {
+  const bodies = [];
+  await withFixtureFetch(async (_url, init) => {
+    bodies.push(JSON.parse(init.body));
+    return bodies.length === 1
+      ? jsonResponse({ choices: [{ message: { content: null, reasoning_content: "不能作为答案" }, finish_reason: "stop" }] })
+      : sseResponse([
+        { choices: [{ delta: { reasoning_content: "思考" } }] },
+        { choices: [{ delta: { content: '{"摘要":"' } }] },
+        { choices: [{ delta: { content: '你好"}' }, finish_reason: "stop" }] },
+        { choices: [], usage: { completion_tokens: 10 } },
+      ]);
+  }, async () => {
+    const result = await requestAiCompletion(COMPAT_CONFIG, MESSAGES, { json: true });
+    assert.deepEqual(parseLooseJson(result), { 摘要: "你好" });
+    assert.equal(bodies.length, 2);
+    assert.equal(bodies[0].stream, false);
+    assert.deepEqual(bodies[0].response_format, { type: "json_object" });
+    assert.equal(bodies[1].stream, true);
+    assert.equal(bodies[1].response_format, undefined);
+    assert.match(bodies[1].messages.at(-1).content, /JSON/);
+  });
+});
+
+test("非流式请求收到 SSE 仍能读取，无需再请求", async () => {
+  let calls = 0;
+  await withFixtureFetch(async () => {
+    calls++;
+    return sseResponse([{ choices: [{ delta: { content: "你好" } }] }]);
+  }, async () => {
+    assert.equal(await requestAiCompletion(COMPAT_CONFIG, MESSAGES), "你好");
+    assert.equal(calls, 1);
+  });
+});
+
+test("最终正文的文本块数组能正常提取", async () => {
+  await withFixtureFetch(async () => jsonResponse({ choices: [{ message: {
+    content: [{ type: "text", text: "你" }, { type: "text", text: "好" }],
+  } }] }), async () => {
+    assert.equal(await requestAiCompletion(COMPAT_CONFIG, MESSAGES), "你好");
+  });
+});
+
+test("流式请求被代理转成 JSON 时仍返回正文和回调", async () => {
+  await withFixtureFetch(async () => jsonResponse({ choices: [{ message: { content: "你好" } }] }), async () => {
+    const chunks = [];
+    assert.equal(await requestAiCompletionStream(COMPAT_CONFIG, MESSAGES, { onDelta: chunk => chunks.push(chunk) }), "你好");
+    assert.deepEqual(chunks, ["你好"]);
+  });
+});
+
+test("HTTP 200 中的错误对象保留原因并隐藏 Key，不触发重试", async () => {
+  let calls = 0;
+  await withFixtureFetch(async () => {
+    calls++;
+    return jsonResponse({ error: { message: `余额不足 ${COMPAT_CONFIG.apiKey}` } });
+  }, async () => {
+    await assert.rejects(requestAiCompletion(COMPAT_CONFIG, MESSAGES), error => {
+      assert.match(error.message, /余额不足/);
+      assert.ok(!error.message.includes(COMPAT_CONFIG.apiKey));
+      return true;
+    });
+    assert.equal(calls, 1);
+  });
+});
+
+test("非 JSON 与缺少 choices 的响应给出格式错误", async () => {
+  for (const response of [new Response("<html>error</html>"), jsonResponse({ output: "你好" })]) {
+    await withFixtureFetch(async () => response, async () => {
+      await assert.rejects(requestAiCompletion(COMPAT_CONFIG, MESSAGES), /响应格式/);
+    });
+  }
+});
+
+test("被截断的思考响应明确提示 length，不把思考当答案或重试", async () => {
+  let calls = 0;
+  await withFixtureFetch(async () => {
+    calls++;
+    return jsonResponse({ choices: [{ message: { content: "", reasoning_content: "思考" }, finish_reason: "length" }] });
+  }, async () => {
+    await assert.rejects(requestAiCompletion(COMPAT_CONFIG, MESSAGES), /输出被截断.*仅返回思考/);
+    assert.equal(calls, 1);
+  });
+});
+
+test("两次均只有思考内容时明确失败且不继续重试", async () => {
+  let calls = 0;
+  await withFixtureFetch(async () => {
+    calls++;
+    return calls === 1
+      ? jsonResponse({ choices: [{ message: { content: "" } }] })
+      : sseResponse([{ choices: [{ delta: { reasoning_content: "思考" }, finish_reason: "stop" }] }]);
+  }, async () => {
+    await assert.rejects(requestAiCompletion(COMPAT_CONFIG, MESSAGES), /仅返回思考内容/);
+    assert.equal(calls, 2);
+  });
+});
+
+test("SSE 服务错误和损坏分片不会被吞掉", async () => {
+  for (const response of [sseResponse([{ error: { message: "模型不可用" } }]),
+    new Response("data: {broken}\n", { headers: { "Content-Type": "text/event-stream" } })]) {
+    await withFixtureFetch(async () => response, async () => {
+      await assert.rejects(requestAiCompletionStream(COMPAT_CONFIG, MESSAGES), /模型不可用|流式响应格式错误/);
+    });
+  }
+});
+
+test("流式兼容重试沿用原超时预算", async () => {
+  const signals = [];
+  await withFixtureFetch(async (_url, init) => {
+    signals.push(init.signal);
+    if (signals.length === 1) return jsonResponse({ choices: [{ message: { content: "" } }] });
+    return new Promise((_resolve, reject) => {
+      const abort = () => reject(new DOMException("aborted", "AbortError"));
+      if (init.signal.aborted) abort();
+      else init.signal.addEventListener("abort", abort, { once: true });
+    });
+  }, async () => {
+    await assert.rejects(requestAiCompletion(COMPAT_CONFIG, MESSAGES, { timeoutMs: 20 }), /请求超时/);
+    assert.equal(signals.length, 2);
+    assert.equal(signals[0], signals[1]);
+  });
+});

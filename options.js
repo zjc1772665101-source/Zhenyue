@@ -468,6 +468,7 @@ async function testApiKey() {
   try {
     const baseUrl = baseUrlInput.value.trim();
     const result = await send("testApiKey", {
+      thinkingLevel: thinkingLevelSelect.value,
       apiKey: apiKeyInput.value.trim(),
       baseUrl,
       model: getCurrentModelValue(),

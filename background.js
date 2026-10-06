@@ -1059,13 +1059,13 @@ async function handlePolishText({ draft, text }) {
   return { text: polished };
 }
 
-async function handleTestApiKey({ apiKey, baseUrl, model }) {
+async function handleTestApiKey({ apiKey, baseUrl, model, thinkingLevel }) {
   const settings = await getSettings();
   const config = normalizeProviderConfig({
     aiApiKey: apiKey || settings.aiApiKey,
     aiBaseUrl: baseUrl || settings.aiBaseUrl,
     aiModel: model || settings.aiModel,
-    thinkingLevel: "off",
+    thinkingLevel: thinkingLevel ?? settings.thinkingLevel,
   });
   const res = await requestAiCompletion(config, [{ role: "user", content: "Say hello in one word." }]);
   return { text: res.trim() };

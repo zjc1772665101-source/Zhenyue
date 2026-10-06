@@ -2737,6 +2737,7 @@ testKeyBtn.addEventListener("click", async () => {
   keyTestResultEl.className = "hint";
   try {
     const res = await send("testApiKey", {
+      thinkingLevel: thinkingLevelSelect.value,
       apiKey: apiKeyInput.value.trim(),
       baseUrl: baseUrlInput.value.trim(),
       model: modelSelect.value === "__custom__" ? modelInput.value.trim() : modelSelect.value,
