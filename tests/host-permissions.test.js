@@ -2,6 +2,67 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { parseOrigin } from "../lib/host-permissions.js";
+import { downloadBiliAudio } from "../background.js";
+
+test("音频下载先设置本扩展 CDN 来源头，主地址 403 时继续备用地址", async () => {
+  const calls = [];
+  const chromeApi = {
+    runtime: { id: "abcdefghijklmnopabcdefghijklmnop" },
+    declarativeNetRequest: { async updateSessionRules(update) { calls.push(update); } },
+  };
+  const blob = await downloadBiliAudio({
+    baseUrl: "https://primary.bilivideo.com/audio",
+    backup_url: ["https://backup.bilivideo.cn/audio"],
+    mimeType: "audio/mp4",
+  }, {
+    chromeApi,
+    async fetchImpl(url, init) {
+      assert.equal(calls.length >= 1, true);
+      calls.push(url);
+      assert.equal(init.headers.Pragma, "no-cache");
+      return url.includes("primary") ? new Response(null, { status: 403 }) : new Response(new Uint8Array([0, 1, 255]));
+    },
+  });
+  const rule = calls[0].addRules[0];
+  assert.deepEqual(calls[0].removeRuleIds, [rule.id]);
+  assert.deepEqual(rule.condition.initiatorDomains, [chromeApi.runtime.id]);
+  assert.deepEqual(rule.condition.requestDomains, ["bilivideo.com", "bilivideo.cn", "hdslb.com", "bilibili.com"]);
+  assert.deepEqual(rule.action.requestHeaders, [{ header: "Referer", operation: "set", value: "https://www.bilibili.com/" }]);
+  assert.deepEqual(calls.slice(1), ["https://primary.bilivideo.com/audio", "https://backup.bilivideo.cn/audio"]);
+  assert.deepEqual(new Uint8Array(await blob.arrayBuffer()), new Uint8Array([0, 1, 255]));
+  assert.equal(blob.type, "audio/mp4");
+});
+
+test("来源头规则失败时不发请求，下一次点击可以重新设置规则", async () => {
+  let attempts = 0;
+  let requests = 0;
+  const options = {
+    chromeApi: { runtime: { id: "fixture" }, declarativeNetRequest: {
+      async updateSessionRules() { if (++attempts === 1) throw new Error("fixture rule failure"); },
+    } },
+    async fetchImpl() { requests++; return new Response("audio"); },
+  };
+  const stream = { baseUrl: "https://fixture.bilivideo.cn/audio" };
+  await assert.rejects(downloadBiliAudio(stream, options), /fixture rule failure/);
+  assert.equal(requests, 0);
+  await downloadBiliAudio(stream, options);
+  assert.equal(requests, 1);
+});
+
+test("油猴无扩展 ID 时使用 GM fetch，非法媒体地址不发请求", async () => {
+  let requests = 0;
+  const options = { chromeApi: { runtime: {} }, async fetchImpl() { requests++; return new Response("audio"); } };
+  await downloadBiliAudio({ base_url: "https://fixture.bilivideo.com/audio" }, options);
+  assert.equal(requests, 1);
+  await assert.rejects(downloadBiliAudio({ baseUrl: "https://bilivideo.com.evil.example/audio" }, options), /白名单/);
+  assert.equal(requests, 1);
+});
+
+test("所有音频地址均被拒绝时保留明确 403 错误", async () => {
+  await assert.rejects(downloadBiliAudio({ baseUrl: "https://fixture.bilivideo.com/audio" }, {
+    chromeApi: undefined, fetchImpl: async () => new Response(null, { status: 403 }),
+  }), /浏览器下载音频失败：HTTP 403/);
+});
 
 test("parseOrigin 解析常见 Base URL", () => {
   assert.equal(parseOrigin("https://api.deepseek.com"), "https://api.deepseek.com");

@@ -461,19 +461,50 @@ async function fetchLowestBiliAudioStream(bvid, cid) {
   return stream;
 }
 
-async function downloadBiliAudio(stream) {
+// SW 的请求来源是扩展 ID，fetch 的 referrer 不能代替浏览器层的 Referer 修正。
+// 油猴由 GM 请求适配器设置该头；会话规则仅作用于本扩展的 B站 CDN 请求。
+async function ensureBiliAudioHeaders(chromeApi) {
+  if (!chromeApi?.runtime?.id) return;
+  if (!chromeApi.declarativeNetRequest?.updateSessionRules) {
+    throw new Error("无法设置音频请求来源头，请重新加载扩展并检查媒体请求权限");
+  }
+  await chromeApi.declarativeNetRequest.updateSessionRules({
+    removeRuleIds: [10001],
+    addRules: [{
+      id: 10001,
+      priority: 2,
+      action: {
+        type: "modifyHeaders",
+        requestHeaders: [{ header: "Referer", operation: "set", value: "https://www.bilibili.com/" }],
+      },
+      condition: {
+        initiatorDomains: [chromeApi.runtime.id],
+        requestDomains: ["bilivideo.com", "bilivideo.cn", "hdslb.com", "bilibili.com"],
+        resourceTypes: ["xmlhttprequest", "media"],
+      },
+    }],
+  });
+}
+
+export async function downloadBiliAudio(stream, {
+  fetchImpl = fetch,
+  chromeApi = typeof chrome !== "undefined" ? chrome : undefined,
+} = {}) {
   const urls = collectAudioUrls(stream).filter(isAllowedBiliUrl);
   if (!urls.length) throw new Error("音轨地址不属于白名单域名");
+  await ensureBiliAudioHeaders(chromeApi);
   let lastError = null;
   for (const url of urls) {
     try {
-      const response = await fetch(url, {
+      const response = await fetchImpl(url, {
         method: "GET",
         credentials: "include",
         cache: "no-store",
         headers: {
           Accept: "audio/mp4,audio/*;q=0.9,*/*;q=0.8",
           "Accept-Language": "zh-CN,zh;q=0.9,en;q=0.8",
+          "Cache-Control": "no-cache",
+          Pragma: "no-cache",
         },
         referrer: "https://www.bilibili.com/",
         referrerPolicy: "strict-origin-when-cross-origin",
