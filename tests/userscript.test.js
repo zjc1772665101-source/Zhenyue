@@ -5,6 +5,7 @@ import { runInNewContext } from "node:vm";
 import { createUserscriptStorage, createDataBackup, parseDataBackup, mergeRestoredData, applyDataSafely, STORAGE_PREFIX } from "../userscript/storage.js";
 import { createUserscriptFetch, RESOURCE_PREFIX } from "../userscript/network.js";
 import { createChromeBridge } from "../userscript/bridge.js";
+import { downloadBiliAudio } from "../background.js";
 
 const copy = value => value === undefined ? undefined : structuredClone(value);
 function gmFixture() {
@@ -122,11 +123,51 @@ test("AI 请求通过 GM 跨域、禁用 cookie，保留授权头和 JSON", asyn
 test("B站字幕/音轨请求携带浏览器 cookie、Referer 和语言头", async () => {
   const fetch = createUserscriptFetch(gmLoaded({ status: 200, response: new Uint8Array([1, 2, 3]).buffer }, options => {
     assert.equal(options.anonymous, false);
-    assert.equal(options.headers.Referer, "https://www.bilibili.com/");
-    assert.match(options.headers["Accept-Language"], /zh-CN/);
-    assert.equal(options.headers["Cache-Control"], "no-cache");
+    assert.equal(options.headers.referer, "https://www.bilibili.com/");
+    assert.match(options.headers["accept-language"], /zh-CN/);
+    assert.equal(options.headers["cache-control"], "no-cache");
+    assert.equal(options.fetch, false);
   }));
   assert.equal((await (await fetch("https://fixture.bilivideo.com/audio")).blob()).size, 3);
+});
+
+test("B站 GM 请求覆盖同名头而非重复传出，CN 媒体也使用 XHR", async () => {
+  const fetch = createUserscriptFetch(gmLoaded({ status: 200, response: new Uint8Array([255, 0, 128]).buffer }, options => {
+    assert.equal(options.fetch, false);
+    assert.equal(options.anonymous, false);
+    assert.equal(options.responseType, "arraybuffer");
+    assert.equal(options.headers.referer, "https://www.bilibili.com/");
+    assert.equal(options.headers["cache-control"], "no-cache");
+    assert.equal(options.headers.pragma, "no-cache");
+    assert.match(options.headers["accept-language"], /^zh-CN/);
+    const names = Object.keys(options.headers).map(name => name.toLowerCase());
+    assert.equal(names.length, new Set(names).size);
+  }));
+  const response = await fetch("https://fixture.bilivideo.cn/audio", { headers: {
+    referer: "https://wrong.example/", "Cache-Control": "max-age=600", Pragma: "cache", "Accept-Language": "en-US",
+  } });
+  assert.deepEqual(new Uint8Array(await response.arrayBuffer()), new Uint8Array([255, 0, 128]));
+});
+
+test("油猴实际下载函数通过 GM 从 403 主音轨切换 CN 备用音轨且保留二进制", async () => {
+  const urls = [];
+  const payload = new Uint8Array([0, 255, 128, 1]);
+  const fetchImpl = createUserscriptFetch(options => {
+    urls.push(options.url);
+    assert.equal(options.headers.referer, "https://www.bilibili.com/");
+    assert.equal(options.fetch, false);
+    queueMicrotask(() => options.onload({
+      status: urls.length === 1 ? 403 : 200,
+      responseHeaders: "Content-Type: audio/mp4",
+      response: urls.length === 1 ? new ArrayBuffer(0) : payload.buffer,
+    }));
+    return { abort() {} };
+  });
+  const audio = await downloadBiliAudio({ baseUrl: "https://primary.bilivideo.com/audio",
+    backupUrl: ["https://backup.bilivideo.cn/audio"], mimeType: "audio/mp4" }, { fetchImpl, chromeApi: { runtime: {} } });
+  assert.deepEqual(urls, ["https://primary.bilivideo.com/audio", "https://backup.bilivideo.cn/audio"]);
+  assert.deepEqual(new Uint8Array(await audio.arrayBuffer()), payload);
+  assert.equal(audio.type, "audio/mp4");
 });
 
 test("Groq 音频上传传递 FormData，不自行破坏 multipart 边界", async () => {

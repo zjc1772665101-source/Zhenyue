@@ -32,13 +32,15 @@ export function createUserscriptFetch(gmRequest, resources = {}, { timeoutMs = 6
     const signal = init.signal;
     if (signal?.aborted) throw new DOMException("请求已取消", "AbortError");
     const bili = isBiliRequest(url);
-    const headers = Object.fromEntries(new Headers(init.headers).entries());
+    const requestHeaders = new Headers(init.headers);
     if (bili) {
-      headers.Referer = "https://www.bilibili.com/";
-      headers["Accept-Language"] = "zh-CN,zh;q=0.9,en;q=0.8";
-      headers["Cache-Control"] = "no-cache";
-      headers.Pragma = "no-cache";
+      // Headers.set 按大小写无关的名称覆盖，避免 GM 收到两个 referer / 缓存头。
+      requestHeaders.set("Referer", "https://www.bilibili.com/");
+      requestHeaders.set("Accept-Language", "zh-CN,zh;q=0.9,en;q=0.8");
+      requestHeaders.set("Cache-Control", "no-cache");
+      requestHeaders.set("Pragma", "no-cache");
     }
+    const headers = Object.fromEntries(requestHeaders.entries());
     let streamRequest = false;
     if (typeof init.body === "string") {
       try { streamRequest = JSON.parse(init.body).stream === true; } catch { /* 非 JSON 请求体 */ }
@@ -109,6 +111,8 @@ export function createUserscriptFetch(gmRequest, resources = {}, { timeoutMs = 6
         handle = gmRequest({
           url, method: init.method || "GET", headers, data: init.body,
           anonymous: !bili, nocache: true,
+          // B站普通请求使用 XHR；AI 匿名请求与流式响应使用 GM fetch 通道。
+          fetch: streamRequest || !bili,
           responseType: streamRequest ? "stream" : "arraybuffer",
           onloadstart: response => { if (streamRequest) startStream(response); },
           onreadystatechange: response => { if (streamRequest) startStream(response); },
