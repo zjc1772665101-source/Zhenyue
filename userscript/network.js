@@ -30,6 +30,7 @@ export function createUserscriptFetch(gmRequest, resources = {}, { timeoutMs = 6
       throw new Error("只允许 HTTPS 接口和本机回环 HTTP 地址");
     }
     const signal = init.signal;
+    const maxResponseBytes = Number(init.maxResponseBytes) > 0 ? Number(init.maxResponseBytes) : Infinity;
     if (signal?.aborted) throw new DOMException("请求已取消", "AbortError");
     const bili = isBiliRequest(url);
     const requestHeaders = new Headers(init.headers);
@@ -49,6 +50,7 @@ export function createUserscriptFetch(gmRequest, resources = {}, { timeoutMs = 6
       let handle;
       let resolved = false;
       let finished = false;
+      let failed = false;
       let pendingStream;
       let streamReader;
       let streamController;
@@ -56,6 +58,7 @@ export function createUserscriptFetch(gmRequest, resources = {}, { timeoutMs = 6
       const cleanup = () => { clearTimeout(timer); signal?.removeEventListener("abort", abort); };
       const fail = error => {
         if (finished) return;
+        failed = true;
         finished = true;
         cleanup();
         if (resolved) streamController?.error(error);
@@ -65,11 +68,20 @@ export function createUserscriptFetch(gmRequest, resources = {}, { timeoutMs = 6
         else pendingStream?.cancel?.().catch(() => {});
       };
       const abort = () => {
-        fail(new DOMException("请求已取消", "AbortError"));
-        handle?.abort();
-        streamReader?.cancel().catch(() => {});
+        fail(signal?.reason || new DOMException("请求已取消", "AbortError"));
       };
       const responseOptions = response => ({ status: response.status, statusText: response.statusText || "", headers: parseHeaders(response.responseHeaders) });
+      const checkSize = response => {
+        if (finished) return false;
+        if (!Number.isFinite(maxResponseBytes)) return true;
+        const contentLength = Number(parseHeaders(response.responseHeaders).get("content-length"));
+        const received = response.response?.byteLength ?? response.response?.size ?? 0;
+        if (Math.max(contentLength, Number(response.loaded) || 0, received) > maxResponseBytes) {
+          fail(Object.assign(new Error("音频超过当前直传大小上限，已中止下载，请使用较短的视频"), { name: "AudioSizeError" }));
+          return false;
+        }
+        return true;
+      };
       const startStream = response => {
         if (resolved || finished) return;
         try {
@@ -114,10 +126,12 @@ export function createUserscriptFetch(gmRequest, resources = {}, { timeoutMs = 6
           // B站普通请求使用 XHR；AI 匿名请求与流式响应使用 GM fetch 通道。
           fetch: streamRequest || !bili,
           responseType: streamRequest ? "stream" : "arraybuffer",
-          onloadstart: response => { if (streamRequest) startStream(response); },
-          onreadystatechange: response => { if (streamRequest) startStream(response); },
+          onloadstart: response => { if (checkSize(response) && streamRequest) startStream(response); },
+          onreadystatechange: response => { if (checkSize(response) && streamRequest) startStream(response); },
+          onprogress: response => { checkSize(response); },
           onload(response) {
             if (finished || resolved) return;
+            if (!checkSize(response)) return;
             if (streamRequest) startStream(response);
             if (resolved) return;
             try {
@@ -132,6 +146,7 @@ export function createUserscriptFetch(gmRequest, resources = {}, { timeoutMs = 6
           ontimeout: () => fail(new DOMException("请求超时", "TimeoutError")),
           onabort: () => fail(new DOMException("请求已取消", "AbortError")),
         });
+        if (failed) handle?.abort();
         if (signal?.aborted) abort();
       } catch (error) { fail(error); }
     });

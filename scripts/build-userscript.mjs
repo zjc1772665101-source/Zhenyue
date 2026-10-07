@@ -3,7 +3,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { build } from "esbuild";
 
-export const USERSCRIPT_VERSION = "0.5.4";
+export const USERSCRIPT_VERSION = "0.5.5";
 const defaultRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
 function replaceOnce(source, from, to) {

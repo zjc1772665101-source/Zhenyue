@@ -32,7 +32,7 @@ import {
   requestModelList,
   parseLooseJson,
 } from "./lib/ai.js";
-import { transcribeGroqAudio, testGroqApiKey } from "./lib/asr.js";
+import { transcribeGroqAudio, testGroqApiKey, FREE_TIER_SAFE_UPLOAD_BYTES, formatBytes } from "./lib/asr.js";
 
 const DEBUG = false;
 const debugLog = (...args) => {
@@ -426,7 +426,7 @@ function collectAudioUrls(item) {
   if (item?.base_url) urls.push(item.base_url);
   if (Array.isArray(item?.backupUrl)) urls.push(...item.backupUrl);
   if (Array.isArray(item?.backup_url)) urls.push(...item.backup_url);
-  return urls.filter(Boolean);
+  return [...new Set(urls.filter(url => typeof url === "string" && url))];
 }
 
 async function fetchLowestBiliAudioStream(bvid, cid) {
@@ -486,36 +486,110 @@ async function ensureBiliAudioHeaders(chromeApi) {
   });
 }
 
+function audioSizeError(maxBytes) {
+  return Object.assign(new Error(`音频超过当前直传上限 ${formatBytes(maxBytes)}，请使用较短的视频`), { name: "AudioSizeError" });
+}
+
+async function readBiliAudio(response, stream, maxBytes, signal) {
+  const contentType = (response.headers.get("content-type") || "").split(";")[0].trim().toLowerCase();
+  let reader;
+  const cancelRead = () => { reader?.cancel(signal.reason).catch(() => {}); };
+  try {
+    if (/^text\//.test(contentType) || /(?:\/|\+)json$/.test(contentType)) {
+      throw new Error("音频地址返回了文本错误页，未取得音频");
+    }
+    const contentLength = Number(response.headers.get("content-length"));
+    if (contentLength > maxBytes) throw audioSizeError(maxBytes);
+    const type = stream?.mimeType || stream?.mime_type || contentType || "audio/mp4";
+    if (!response.body?.getReader) {
+      const blob = await response.blob();
+      if (blob.size > maxBytes) throw audioSizeError(maxBytes);
+      if (!blob.size) throw new Error("音频响应为空");
+      return new Blob([blob], { type });
+    }
+    reader = response.body.getReader();
+    signal.addEventListener("abort", cancelRead, { once: true });
+    const chunks = [];
+    let size = 0;
+    while (true) {
+      if (signal.aborted) throw signal.reason;
+      const { done, value } = await reader.read();
+      if (signal.aborted) throw signal.reason;
+      if (done) break;
+      size += value.byteLength;
+      if (size > maxBytes) throw audioSizeError(maxBytes);
+      chunks.push(value);
+    }
+    if (!size) throw new Error("音频响应为空");
+    return new Blob(chunks, { type });
+  } catch (error) {
+    if (reader) reader.cancel(error).catch(() => {});
+    else response.body?.cancel().catch(() => {});
+    throw error;
+  } finally {
+    signal.removeEventListener("abort", cancelRead);
+    reader?.releaseLock();
+  }
+}
+
 export async function downloadBiliAudio(stream, {
   fetchImpl = fetch,
   chromeApi = typeof chrome !== "undefined" ? chrome : undefined,
+  maxBytes = FREE_TIER_SAFE_UPLOAD_BYTES,
+  perUrlTimeoutMs = 60_000,
+  totalTimeoutMs = 180_000,
 } = {}) {
   const urls = collectAudioUrls(stream).filter(isAllowedBiliUrl);
   if (!urls.length) throw new Error("音轨地址不属于白名单域名");
   await ensureBiliAudioHeaders(chromeApi);
+  const deadline = Date.now() + totalTimeoutMs;
+  let totalExpired = false;
   let lastError = null;
   for (const url of urls) {
+    const remaining = deadline - Date.now();
+    if (remaining <= 0 || totalExpired) { lastError = new Error("音频下载总等待时间已用完，请稍后重试"); break; }
+    const controller = new AbortController();
+    let timer;
     try {
-      const response = await fetchImpl(url, {
-        method: "GET",
-        credentials: "include",
-        cache: "no-store",
-        headers: {
-          Accept: "audio/mp4,audio/*;q=0.9,*/*;q=0.8",
-          "Accept-Language": "zh-CN,zh;q=0.9,en;q=0.8",
-          "Cache-Control": "no-cache",
-          Pragma: "no-cache",
-        },
-        referrer: "https://www.bilibili.com/",
-        referrerPolicy: "strict-origin-when-cross-origin",
+      const timeout = new Promise((_, reject) => {
+        timer = setTimeout(() => {
+          totalExpired = remaining <= perUrlTimeoutMs;
+          const error = new DOMException("音频下载超时", "TimeoutError");
+          reject(error);
+          controller.abort(error);
+        }, Math.min(perUrlTimeoutMs, remaining));
       });
-      if (!response.ok) throw new Error(`HTTP ${response.status}`);
-      const blob = await response.blob();
-      if (!blob.size) throw new Error("音频响应为空");
-      return new Blob([blob], { type: stream?.mimeType || stream?.mime_type || blob.type || "audio/mp4" });
+      const download = (async () => {
+        const response = await fetchImpl(url, {
+          method: "GET",
+          credentials: "include",
+          cache: "no-store",
+          signal: controller.signal,
+          // 油猴适配器在 GM 下载进度阶段使用此限制；浏览器 fetch 忽略扩展选项。
+          maxResponseBytes: maxBytes,
+          headers: {
+            Accept: "audio/mp4,audio/*;q=0.9,*/*;q=0.8",
+            "Accept-Language": "zh-CN,zh;q=0.9,en;q=0.8",
+            "Cache-Control": "no-cache",
+            Pragma: "no-cache",
+          },
+          referrer: "https://www.bilibili.com/",
+          referrerPolicy: "strict-origin-when-cross-origin",
+        });
+        if (!response.ok) {
+          response.body?.cancel().catch(() => {});
+          throw new Error(`HTTP ${response.status}`);
+        }
+        return readBiliAudio(response, stream, maxBytes, controller.signal);
+      })();
+      return await Promise.race([download, timeout]);
     } catch (error) {
+      if (error?.name === "AudioSizeError") throw error;
       lastError = error;
       debugLog("B站音轨下载地址失败，尝试备用地址", url, error);
+    } finally {
+      clearTimeout(timer);
+      controller.abort();
     }
   }
   throw new Error(`浏览器下载音频失败：${lastError?.message || "未知错误"}`);

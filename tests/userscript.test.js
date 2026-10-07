@@ -179,6 +179,41 @@ test("Groq 音频上传传递 FormData，不自行破坏 multipart 边界", asyn
   await fetch("https://api.groq.com/openai/v1/audio/transcriptions", { method: "POST", body });
 });
 
+test("GM 下载进度超过音频上限时拒绝并中止底层请求", async () => {
+  let aborted = false;
+  const fetch = createUserscriptFetch(options => {
+    queueMicrotask(() => options.onprogress({ loaded: 5 }));
+    return { abort() { aborted = true; options.onabort(); } };
+  });
+  await assert.rejects(fetch("https://fixture.bilivideo.cn/audio", { maxResponseBytes: 4 }), { name: "AudioSizeError" });
+  assert.equal(aborted, true);
+});
+
+test("GM 没有进度事件时也检查最终音频大小，同步回调仍取消请求", async () => {
+  let aborted = false;
+  const fetch = createUserscriptFetch(options => {
+    options.onload({ status: 200, response: new Uint8Array([1, 2, 3, 4, 5]).buffer });
+    return { abort() { aborted = true; } };
+  });
+  await assert.rejects(fetch("https://fixture.bilivideo.cn/audio", { maxResponseBytes: 4 }), { name: "AudioSizeError" });
+  assert.equal(aborted, true);
+});
+
+test("GM 下载超时由共用函数传到 AbortSignal，备用地址成功", async () => {
+  let calls = 0;
+  let aborted = 0;
+  const fetchImpl = createUserscriptFetch(options => {
+    if (++calls === 2) queueMicrotask(() => options.onload({ status: 200, response: new Uint8Array([1, 2, 3]).buffer }));
+    return { abort() { aborted++; options.onabort(); } };
+  });
+  const blob = await downloadBiliAudio({ baseUrl: "https://primary.bilivideo.com/audio", backupUrl: ["https://backup.bilivideo.cn/audio"] }, {
+    fetchImpl, chromeApi: { runtime: {} }, perUrlTimeoutMs: 15, totalTimeoutMs: 1000,
+  });
+  assert.equal(calls, 2);
+  assert.equal(aborted, 1);
+  assert.equal(blob.size, 3);
+});
+
 test("GM 流在加载完成前交付，状态与正文传递到标准 Response", async () => {
   let complete;
   const incoming = new ReadableStream({ start(controller) { complete = controller; controller.enqueue(new TextEncoder().encode("first")); } });
