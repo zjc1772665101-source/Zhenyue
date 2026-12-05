@@ -52,7 +52,11 @@ export async function buildUserscript({ root = defaultRoot, outfile = path.join(
   const htmlSource = await readFile(path.join(root, "sidepanel.html"), "utf8");
   const html = htmlSource.match(/<body>([\s\S]*?)<\/body>/i)?.[1].replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, "").trim();
   if (!html) throw new Error("侧栏 HTML 未包含 body");
-  const css = (await readFile(path.join(root, "sidepanel.css"), "utf8"))
+  const rawCss =
+    (await readFile(path.join(root, "sidepanel.css"), "utf8")) +
+    "\n" +
+    (await readFile(path.join(root, "comments.css"), "utf8").catch(() => ""));
+  const css = rawCss
     .replace(/:root\b/g, ".bd-app")
     .replace(/(?<![-\w])(?:html|body)(?=[\s,{\[])/g, ".bd-app")
     .replace(/@media\s*\(((?:max|min)-width:\s*\d+px)\)/g, "@container bd-sidebar ($1)");
