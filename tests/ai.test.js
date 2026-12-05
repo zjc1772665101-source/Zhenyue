@@ -475,15 +475,38 @@ test("流式请求收到包装 JSON 及包装 SSE 均支持 data.choices", async
   }
 });
 
-test("resolveTaskConfig 为结构化快速任务关闭思考，对话与测试保留用户等级", () => {
-  const highCfg = { ...COMPAT_CONFIG, thinkingLevel: "high" };
-  for (const task of ["overview", "translate", "polish", "explain"]) {
-    const resolved = resolveTaskConfig(highCfg, task);
-    assert.equal(resolved.thinkingLevel, "off");
-    assert.equal(highCfg.thinkingLevel, "high");
+test("resolveTaskConfig 与 buildCompletionBody 完整保留用户思考等级（含 xhigh 与 max）", () => {
+  for (const level of ["off", "low", "medium", "high", "xhigh", "max", "default"]) {
+    const cfg = normalizeProviderConfig({
+      aiApiKey: "sk-x",
+      aiBaseUrl: "https://api.openai.com/v1",
+      aiModel: "m",
+      thinkingLevel: level,
+    });
+    assert.equal(cfg.thinkingLevel, level);
+    assert.equal(resolveTaskConfig(cfg, "overview").thinkingLevel, level);
+    assert.equal(resolveTaskConfig(cfg, "translate").thinkingLevel, level);
+    assert.equal(resolveTaskConfig(cfg, "chat").thinkingLevel, level);
   }
-  assert.equal(resolveTaskConfig(highCfg, "chat").thinkingLevel, "high");
-  assert.equal(resolveTaskConfig(highCfg, "test").thinkingLevel, "high");
+
+  const openaiXhigh = buildCompletionBody(
+    { kind: "openai", model: "gpt-6", thinkingLevel: "xhigh" },
+    MESSAGES,
+  );
+  assert.equal(openaiXhigh.reasoning_effort, "xhigh");
+
+  const openaiMax = buildCompletionBody(
+    { kind: "openai", model: "gpt-6", thinkingLevel: "max" },
+    MESSAGES,
+  );
+  assert.equal(openaiMax.reasoning_effort, "max");
+
+  const deepseekMax = buildCompletionBody(
+    { kind: "deepseek", model: "deepseek-v4", thinkingLevel: "max" },
+    MESSAGES,
+  );
+  assert.deepEqual(deepseekMax.thinking, { type: "enabled" });
+  assert.equal(deepseekMax.reasoning_effort, "max");
 });
 
 test("流式 JSON 请求在服务端不支持 response_format (400) 时仅回退一次", async () => {

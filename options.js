@@ -25,6 +25,13 @@ const asrModelSelect = $("asrModelSelect");
 const asrLanguageSelect = $("asrLanguageSelect");
 const testAsrBtn = $("testAsrBtn");
 const asrTestResultEl = $("asrTestResult");
+const webSearchProviderSelect = $("webSearchProviderSelect");
+const webSearchApiKeyInput = $("webSearchApiKeyInput");
+const toggleWebSearchKeyBtn = $("toggleWebSearchKeyBtn");
+const webSearchBaseUrlInput = $("webSearchBaseUrlInput");
+const webSearchMaxResultsSelect = $("webSearchMaxResultsSelect");
+const testWebSearchBtn = $("testWebSearchBtn");
+const webSearchTestResultEl = $("webSearchTestResult");
 const baseUrlInput = $("baseUrlInput");
 const modelSelect = $("modelSelect");
 const modelInput = $("modelInput");
@@ -318,6 +325,15 @@ async function loadSettings() {
     asrGroqApiKeyInput.value = settings.asrGroqApiKey || "";
     asrModelSelect.value = settings.asrModel || "whisper-large-v3";
     asrLanguageSelect.value = settings.asrLanguage || "auto";
+    if (webSearchProviderSelect) {
+      webSearchProviderSelect.value = settings.webSearchProvider || "exa";
+      updateWebSearchPlaceholder();
+    }
+    if (webSearchApiKeyInput) webSearchApiKeyInput.value = settings.webSearchApiKey || "";
+    if (webSearchBaseUrlInput) webSearchBaseUrlInput.value = settings.webSearchBaseUrl || "";
+    if (webSearchMaxResultsSelect) {
+      webSearchMaxResultsSelect.value = String(settings.webSearchMaxResults || 5);
+    }
     baseUrlInput.value = settings.aiBaseUrl || "";
     const savedModel = String(settings.aiModel || "").trim();
     if (savedModel) {
@@ -349,6 +365,10 @@ async function saveSettings() {
         asrGroqApiKey: asrGroqApiKeyInput.value.trim(),
         asrModel: asrModelSelect.value,
         asrLanguage: asrLanguageSelect.value,
+        webSearchProvider: webSearchProviderSelect ? webSearchProviderSelect.value : "exa",
+        webSearchApiKey: webSearchApiKeyInput ? webSearchApiKeyInput.value.trim() : "",
+        webSearchBaseUrl: webSearchBaseUrlInput ? webSearchBaseUrlInput.value.trim() : "",
+        webSearchMaxResults: webSearchMaxResultsSelect ? Number(webSearchMaxResultsSelect.value) || 5 : 5,
         aiBaseUrl: baseUrl,
         aiModel: getCurrentModelValue(),
         thinkingLevel: thinkingLevelSelect.value,
@@ -458,6 +478,37 @@ async function testGroqAsr() {
     asrTestResultEl.textContent = error.message;
   } finally {
     testAsrBtn.disabled = false;
+  }
+}
+
+function updateWebSearchPlaceholder() {
+  if (!webSearchBaseUrlInput) return;
+  const provider = webSearchProviderSelect?.value === "tavily" ? "tavily" : "exa";
+  webSearchBaseUrlInput.placeholder =
+    provider === "tavily"
+      ? "默认：https://api.tavily.com/search"
+      : "默认：https://api.exa.ai/search";
+}
+
+async function testWebSearch() {
+  if (!webSearchTestResultEl) return;
+  webSearchTestResultEl.className = "hint";
+  webSearchTestResultEl.textContent = "正在测试联网搜索…";
+  testWebSearchBtn.disabled = true;
+  try {
+    const result = await send("testWebSearch", {
+      provider: webSearchProviderSelect?.value || "exa",
+      apiKey: webSearchApiKeyInput?.value.trim() || "",
+      baseUrl: webSearchBaseUrlInput?.value.trim() || "",
+      maxResults: Number(webSearchMaxResultsSelect?.value) || 5,
+    });
+    webSearchTestResultEl.className = "hint ok";
+    webSearchTestResultEl.textContent = `${result.label} 搜索成功（返回 ${result.count} 条结果）。`;
+  } catch (error) {
+    webSearchTestResultEl.className = "hint error";
+    webSearchTestResultEl.textContent = error.message;
+  } finally {
+    testWebSearchBtn.disabled = false;
   }
 }
 
@@ -590,6 +641,12 @@ toggleKeyBtn.addEventListener("click", () => {
 toggleAsrKeyBtn.addEventListener("click", () => {
   asrGroqApiKeyInput.type = asrGroqApiKeyInput.type === "text" ? "password" : "text";
 });
+toggleWebSearchKeyBtn?.addEventListener("click", () => {
+  if (!webSearchApiKeyInput) return;
+  webSearchApiKeyInput.type = webSearchApiKeyInput.type === "text" ? "password" : "text";
+});
+webSearchProviderSelect?.addEventListener("change", updateWebSearchPlaceholder);
+testWebSearchBtn?.addEventListener("click", testWebSearch);
 themeToggleBtn.addEventListener("click", toggleTheme);
 targetLanguageSelect.addEventListener("change", updateCustomVisibility);
 testKeyBtn.addEventListener("click", testApiKey);

@@ -22,8 +22,10 @@ let noteSaving = false;
 let noteKeyboardListenerAdded = false;
 let lastUrl = location.href;
 let updateTimer = null;
-let buttonAnchorKey = "";
-let buttonShowTimer = null;
+const DOCK_TOP_STORAGE_KEY = "bili_digest_dock_top";
+const DOCK_DEFAULT_TOP = 84;
+const DOCK_BUTTON_GAP = 10;
+let dockTop = DOCK_DEFAULT_TOP;
 
 // ============================================================
 // 视频上下文
@@ -162,45 +164,124 @@ function seekToTimestamp(seconds) {
 }
 
 // ============================================================
-// 「精读」按钮注入
+// 「精读」与「标记」右侧安全停靠按钮
 //
 // 注意：B站整个页面（含顶部导航）由 Vue 服务端渲染并 hydration。
-// 按钮不能插进 B站自己管理的节点里，否则会产生 hydration 冲突，
-// 极端情况下会触发整页重渲染、顶部导航消失。这里改为把按钮挂在
-// body 下的独立宿主节点上，用 fixed 定位到视频标题右侧，
-// B站的重渲染永远不会碰到它。
+// 按钮绝不插进 B站自己管理的节点里，统一挂在 body 下的独立宿主上做 fixed 定位。
+// 改为右侧视口边缘垂直成组停靠（精读在上、标记在下），彻底杜绝遮挡视频标题，
+// 且支持按住拖拽调整高度并持久化记住偏好位置。
 // ============================================================
+
+function loadSavedDockTop() {
+  try {
+    const raw = window.localStorage?.getItem(DOCK_TOP_STORAGE_KEY);
+    const parsed = Number(raw);
+    if (Number.isFinite(parsed)) return parsed;
+  } catch {}
+  return DOCK_DEFAULT_TOP;
+}
+
+function saveDockTop(value) {
+  try {
+    window.localStorage?.setItem(DOCK_TOP_STORAGE_KEY, String(Math.round(value)));
+  } catch {}
+}
+
+function clampDockTop(rawTop) {
+  const size = normalizeVideoActionButtonSize(videoActionButtonSize);
+  const stackHeight = showMarkButton ? size * 2 + DOCK_BUTTON_GAP : size;
+  const minTop = 72;
+  const maxTop = Math.max(minTop, window.innerHeight - stackHeight - 56);
+  return Math.min(maxTop, Math.max(minTop, Math.round(rawTop)));
+}
+
+function syncDockedPositions() {
+  dockTop = clampDockTop(dockTop);
+  const size = normalizeVideoActionButtonSize(videoActionButtonSize);
+  if (buttonHost?.isConnected) {
+    buttonHost.style.top = `${dockTop}px`;
+    buttonHost.style.right = "14px";
+    buttonHost.style.left = "auto";
+  }
+  if (noteButtonHost?.isConnected && !getFullscreenTarget()) {
+    const noteTop = buttonHost?.isConnected && buttonHost.style.display !== "none"
+      ? dockTop + size + DOCK_BUTTON_GAP
+      : dockTop;
+    noteButtonHost.style.top = `${noteTop}px`;
+    noteButtonHost.style.right = "14px";
+    noteButtonHost.style.left = "auto";
+  }
+}
+
+function attachVerticalDrag(button, onClick) {
+  let pointerId = null;
+  let startY = 0;
+  let startTop = 0;
+  let dragged = false;
+
+  button.addEventListener("pointerdown", (event) => {
+    if (event.button !== 0) return;
+    pointerId = event.pointerId;
+    startY = event.clientY;
+    startTop = dockTop;
+    dragged = false;
+    button.setPointerCapture?.(pointerId);
+  });
+
+  button.addEventListener("pointermove", (event) => {
+    if (pointerId !== event.pointerId) return;
+    const dy = event.clientY - startY;
+    if (!dragged && Math.abs(dy) >= 6) {
+      dragged = true;
+      button.style.cursor = "grabbing";
+    }
+    if (dragged) {
+      dockTop = clampDockTop(startTop + dy);
+      syncDockedPositions();
+    }
+  });
+
+  const finishDrag = (event) => {
+    if (pointerId !== event.pointerId) return;
+    button.releasePointerCapture?.(pointerId);
+    pointerId = null;
+    button.style.cursor = "pointer";
+    if (dragged) {
+      saveDockTop(dockTop);
+    }
+  };
+
+  button.addEventListener("pointerup", finishDrag);
+  button.addEventListener("pointercancel", finishDrag);
+  button.addEventListener("click", (event) => {
+    event.preventDefault();
+    event.stopPropagation();
+    if (dragged) {
+      dragged = false;
+      return;
+    }
+    onClick(event);
+  });
+}
 
 function createDigestButton() {
   const button = document.createElement("button");
   button.id = "bili-digest-button";
   button.type = "button";
-  button.title = "打开 Bili Digest";
+  button.title = "打开 Bili Digest（可按住上下拖动位置）";
   button.textContent = "精读";
 
   applyVideoActionButtonStyle(button);
 
   button.addEventListener("mouseenter", () => {
     button.style.background = "#00aeec";
-    button.style.borderColor = "rgba(255, 255, 255, 0.6)";
-    button.style.boxShadow = "0 6px 20px rgba(0, 174, 236, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.5)";
-    button.style.transform = "translateY(-1px) scale(1.04)";
+    button.style.borderColor = "#00aeec";
   });
   button.addEventListener("mouseleave", () => {
-    button.style.background = "rgba(24, 25, 28, 0.85)";
-    button.style.borderColor = "rgba(255, 255, 255, 0.28)";
-    button.style.boxShadow = "0 4px 14px rgba(0, 0, 0, 0.3), inset 0 1px 0 rgba(255, 255, 255, 0.35)";
-    button.style.transform = "translateY(0) scale(1)";
+    button.style.background = "#18191c";
+    button.style.borderColor = "rgba(255, 255, 255, 0.22)";
   });
-  button.addEventListener("mousedown", () => {
-    button.style.transform = "scale(0.94)";
-  });
-  button.addEventListener("mouseup", () => {
-    button.style.transform = "translateY(-1px) scale(1.04)";
-  });
-  button.addEventListener("click", async (event) => {
-    event.preventDefault();
-    event.stopPropagation();
+  attachVerticalDrag(button, async () => {
     try {
       const result = await chrome.runtime.sendMessage({ action: "openSidePanel" });
       if (result && (result.opened === false || result.success === false)) {
@@ -224,8 +305,8 @@ function normalizeVideoActionButtonSize(value) {
 function applyVideoActionButtonStyle(button) {
   if (!button) return;
   const size = normalizeVideoActionButtonSize(videoActionButtonSize);
-  const fontSize = Math.max(12, Math.round(size * 0.32));
-  const borderRadius = Math.round(size * 0.25);
+  const fontSize = Math.max(12, Math.round(size * 0.31));
+  const borderRadius = Math.min(12, Math.max(6, Math.round(size * 0.2)));
   button.style.cssText = `
     display: inline-flex;
     align-items: center;
@@ -233,22 +314,21 @@ function applyVideoActionButtonStyle(button) {
     width: ${size}px;
     height: ${size}px;
     padding: 0;
-    border: 1px solid rgba(255, 255, 255, 0.28);
+    border: 1px solid rgba(255, 255, 255, 0.22);
     border-radius: ${borderRadius}px;
-    background: rgba(24, 25, 28, 0.85);
-    backdrop-filter: blur(10px);
-    -webkit-backdrop-filter: blur(10px);
+    background: #18191c;
     color: #ffffff;
     font-family: "PingFang SC", "Microsoft YaHei", sans-serif;
     font-size: ${fontSize}px;
-    font-weight: 650;
+    font-weight: 600;
     line-height: 1;
     cursor: pointer;
     white-space: nowrap;
     flex: 0 0 auto;
-    box-shadow: 0 4px 14px rgba(0, 0, 0, 0.3), inset 0 1px 0 rgba(255, 255, 255, 0.35);
-    transition: all 0.18s cubic-bezier(0.16, 1, 0.3, 1);
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.24);
+    transition: background 0.15s ease, border-color 0.15s ease;
     user-select: none;
+    touch-action: none;
   `;
 }
 
@@ -256,74 +336,23 @@ function ensureButtonHost() {
   if (buttonHost?.isConnected) return buttonHost;
   buttonHost = document.createElement("div");
   buttonHost.id = "bili-digest-button-host";
-  buttonHost.style.cssText = "position: fixed; z-index: 9998; display: none;";
+  buttonHost.style.cssText = "position: fixed; right: 14px; z-index: 9998; display: none;";
   buttonHost.appendChild(createDigestButton());
   (document.body || document.documentElement).appendChild(buttonHost);
+  syncDockedPositions();
   return buttonHost;
 }
 
-/**
- * 找视频标题作为锚点，把按钮放在标题右侧。
- * 标题区布局稳定，不会像操作栏那样被晚加载的按钮挤动。
- */
-function findTitleAnchor() {
-  const selectors = ["h1.video-title", ".video-info h1", "#viewbox_report h1"];
-  for (const selector of selectors) {
-    const element = document.querySelector(selector);
-    if (!element) continue;
-    const rect = element.getBoundingClientRect();
-    if (rect.width > 0 && rect.height > 0 && rect.bottom > 0) {
-      return { rect };
-    }
-  }
-  return null;
-}
-
-function positionButton(host, anchor) {
-  const button = host.firstElementChild;
-  const width = button.offsetWidth || 90;
-  const height = button.offsetHeight || 32;
-  const rawTop = anchor.rect.top + (anchor.rect.height - height) / 2;
-  const top = Math.min(Math.max(rawTop, 64), window.innerHeight - height - 8);
-  const left = Math.min(anchor.rect.right + 8, window.innerWidth - width - 12);
-  host.style.top = `${top}px`;
-  host.style.left = `${Math.max(8, left)}px`;
-  host.style.display = "block";
-}
-
 function updateButton() {
-  if (!getBvid()) {
-    buttonAnchorKey = "";
-    if (buttonShowTimer) clearTimeout(buttonShowTimer);
+  if (!getBvid() || getFullscreenTarget()) {
     if (buttonHost) buttonHost.style.display = "none";
-    return;
-  }
-
-  const anchor = findTitleAnchor();
-  if (!anchor || anchor.rect.bottom < 64) {
-    // 标题还没渲染，或已经滚到固定头部下方看不到：先隐藏
-    buttonAnchorKey = "";
-    if (buttonShowTimer) clearTimeout(buttonShowTimer);
-    if (buttonHost) buttonHost.style.display = "none";
+    syncDockedPositions();
     return;
   }
 
   const host = ensureButtonHost();
-  const key = `${Math.round(anchor.rect.left)}:${Math.round(anchor.rect.top)}:${Math.round(anchor.rect.right)}`;
-  if (host.style.display === "none") {
-    // 首次出现前，等标题位置连续稳定一小段时间，避免闪跳。
-    if (key !== buttonAnchorKey) {
-      buttonAnchorKey = key;
-      if (buttonShowTimer) clearTimeout(buttonShowTimer);
-      buttonShowTimer = setTimeout(() => {
-        buttonShowTimer = null;
-        updateButton();
-      }, 1500);
-      return;
-    }
-  }
-
-  positionButton(host, anchor);
+  host.style.display = "block";
+  syncDockedPositions();
 }
 
 function scheduleUpdate(delay = 100) {
@@ -331,15 +360,12 @@ function scheduleUpdate(delay = 100) {
   updateTimer = setTimeout(() => {
     updateTimer = null;
     updateButton();
+    updateNoteButton();
   }, delay);
 }
 
 // ============================================================
 // 「标记」悬浮按钮 + N 快捷键
-//
-// 与「精读」按钮同理：挂在 body 下，不进入 B站 Vue 管理的 DOM。
-// 点击或按 N 时，把「刚才这句话」（当前时间往前 3 秒）交给后台，
-// 由后台直接保存为带时间戳的标记，不调用 AI。
 // ============================================================
 
 function ensureNoteButtonHost() {
@@ -347,40 +373,29 @@ function ensureNoteButtonHost() {
   noteButtonHost = document.createElement("div");
   noteButtonHost.id = "bili-digest-note-button-host";
   noteButtonHost.style.cssText =
-    "position: fixed; top: 80px; right: 16px; z-index: 9998; display: none;";
+    "position: fixed; right: 14px; z-index: 9998; display: none;";
 
   const button = document.createElement("button");
   button.id = "bili-digest-note-button";
   button.type = "button";
-  button.title = "标记当前播放位置（快捷键 N）";
+  button.title = "标记当前播放位置（快捷键 N，可拖动位置）";
   button.textContent = "标记";
   applyVideoActionButtonStyle(button);
   button.addEventListener("mouseenter", () => {
     button.style.background = "#fb7299";
-    button.style.borderColor = "rgba(255, 255, 255, 0.6)";
-    button.style.boxShadow = "0 6px 20px rgba(251, 114, 153, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.5)";
-    button.style.transform = "translateY(-1px) scale(1.04)";
+    button.style.borderColor = "#fb7299";
   });
   button.addEventListener("mouseleave", () => {
-    button.style.background = "rgba(24, 25, 28, 0.85)";
-    button.style.borderColor = "rgba(255, 255, 255, 0.28)";
-    button.style.boxShadow = "0 4px 14px rgba(0, 0, 0, 0.3), inset 0 1px 0 rgba(255, 255, 255, 0.35)";
-    button.style.transform = "translateY(0) scale(1)";
+    button.style.background = "#18191c";
+    button.style.borderColor = "rgba(255, 255, 255, 0.22)";
   });
-  button.addEventListener("mousedown", () => {
-    button.style.transform = "scale(0.94)";
-  });
-  button.addEventListener("mouseup", () => {
-    button.style.transform = "translateY(-1px) scale(1.04)";
-  });
-  button.addEventListener("click", (event) => {
-    event.preventDefault();
-    event.stopPropagation();
+  attachVerticalDrag(button, () => {
     captureCurrentNote();
   });
 
   noteButtonHost.appendChild(button);
   (document.body || document.documentElement).appendChild(noteButtonHost);
+  syncDockedPositions();
   return noteButtonHost;
 }
 
@@ -403,13 +418,9 @@ function updateNoteButton() {
     return;
   }
   ensureNoteButtonHost().style.display = "block";
+  syncDockedPositions();
 }
 
-/**
- * 全屏时 B站播放器独占一个全屏层，挂在 body 下的按钮不会显示。
- * 这里监听全屏状态变化，把标记按钮（和轻提示）移进全屏容器右上角，
- * 退出全屏后再放回 body。
- */
 function getFullscreenTarget() {
   const fullscreen =
     document.fullscreenElement || document.webkitFullscreenElement;
@@ -420,6 +431,7 @@ function getFullscreenTarget() {
 }
 
 function positionNoteButton() {
+  updateButton();
   if (!showMarkButton) {
     removeNoteButtonHost();
     return;
@@ -439,7 +451,7 @@ function positionNoteButton() {
       (document.body || document.documentElement).appendChild(noteButtonHost);
     }
     noteButtonHost.style.cssText =
-      "position: fixed; top: 80px; right: 16px; z-index: 9998; display: none;";
+      "position: fixed; right: 14px; z-index: 9998; display: none;";
     updateNoteButton();
   }
 }
@@ -589,11 +601,11 @@ function showToast(text, kind = "info") {
 // ============================================================
 
 function init() {
+  dockTop = loadSavedDockTop();
   if (!noteKeyboardListenerAdded) {
     document.addEventListener("keydown", handleNoteKeyboardShortcut);
     noteKeyboardListenerAdded = true;
   }
-  window.addEventListener("scroll", () => scheduleUpdate(100), { passive: true });
   window.addEventListener("resize", () => scheduleUpdate(100), { passive: true });
   document.addEventListener("fullscreenchange", positionNoteButton);
   document.addEventListener("webkitfullscreenchange", positionNoteButton);

@@ -23,13 +23,16 @@ import {
 } from "./lib/typography.js";
 import {
   normalizeProviderConfig,
-  resolveTaskConfig,
   migrateLegacySettings,
   requestAiCompletion,
   requestAiCompletionStream,
   requestModelList,
   parseLooseJson,
 } from "./lib/ai.js";
+import {
+  normalizeWebSearchConfig,
+  searchWebWithProvider,
+} from "./lib/web-search.js";
 import {
   compactTranscriptForOverview,
   validChapterCount,
@@ -50,6 +53,11 @@ const DEFAULT_SETTINGS = {
   asrGroqApiKey: "",
   asrModel: "whisper-large-v3",
   asrLanguage: "auto",
+  webSearchProvider: "exa",
+  webSearchApiKey: "",
+  webSearchBaseUrl: "",
+  webSearchMaxResults: 5,
+  chatWebSearchEnabled: false,
   targetLanguage: "English",
   customLanguage: "",
   thinkingLevel: "off",
@@ -191,6 +199,17 @@ function mergeSettings(target, source) {
     asrGroqApiKey: typeof source.asrGroqApiKey === "string" ? source.asrGroqApiKey : target.asrGroqApiKey,
     asrModel: typeof source.asrModel === "string" ? source.asrModel : target.asrModel,
     asrLanguage: typeof source.asrLanguage === "string" ? source.asrLanguage : target.asrLanguage,
+    webSearchProvider: typeof source.webSearchProvider === "string" ? source.webSearchProvider : target.webSearchProvider,
+    webSearchApiKey: typeof source.webSearchApiKey === "string" ? source.webSearchApiKey : target.webSearchApiKey,
+    webSearchBaseUrl: typeof source.webSearchBaseUrl === "string" ? source.webSearchBaseUrl : target.webSearchBaseUrl,
+    webSearchMaxResults:
+      Number.isFinite(Number(source.webSearchMaxResults))
+        ? Math.min(10, Math.max(1, Math.round(Number(source.webSearchMaxResults))))
+        : target.webSearchMaxResults,
+    chatWebSearchEnabled:
+      typeof source.chatWebSearchEnabled === "boolean"
+        ? source.chatWebSearchEnabled
+        : target.chatWebSearchEnabled,
     targetLanguage: typeof source.targetLanguage === "string" ? source.targetLanguage : target.targetLanguage,
     customLanguage: typeof source.customLanguage === "string" ? source.customLanguage : target.customLanguage,
     thinkingLevel: typeof source.thinkingLevel === "string" ? source.thinkingLevel : target.thinkingLevel,
@@ -953,7 +972,7 @@ async function handleTranslate({ bvid, cid, page = 1, token = 0, viewToken = 0, 
   }
 
   const settings = await getSettings();
-  const config = resolveTaskConfig(normalizeProviderConfig(settings), "translate");
+  const config = normalizeProviderConfig(settings);
   if (!config.apiKey || !config.baseUrl || !config.model) {
     throw new Error("请先在设置中配置好 AI 接口");
   }
@@ -1057,7 +1076,7 @@ async function handleGenerateOverview({ bvid, cid, lan, segments, force = false 
   }
 
   const settings = await getSettings();
-  const config = resolveTaskConfig(normalizeProviderConfig(settings), "overview");
+  const config = normalizeProviderConfig(settings);
   if (!config.apiKey || !config.baseUrl || !config.model) {
     throw new Error("请先在设置中配置好 AI 接口");
   }
@@ -1108,7 +1127,7 @@ async function handleExplainSelection({ text, context }) {
   });
 
   const settings = await getSettings();
-  const config = resolveTaskConfig(normalizeProviderConfig(settings), "explain");
+  const config = normalizeProviderConfig(settings);
   if (!config.apiKey || !config.baseUrl || !config.model) {
     throw new Error("请先在设置中配置好 AI 服务商与 API Key");
   }
@@ -1130,7 +1149,7 @@ async function handlePolishText({ draft, text }) {
   });
 
   const settings = await getSettings();
-  const config = resolveTaskConfig(normalizeProviderConfig(settings), "polish");
+  const config = normalizeProviderConfig(settings);
   if (!config.apiKey || !config.baseUrl || !config.model) {
     throw new Error("请先在设置中配置好 AI 服务商与 API Key");
   }
@@ -1180,6 +1199,24 @@ async function handleTestGroqAsr({ apiKey }) {
   if (!key) throw new Error("请先填写 Groq API Key");
   const result = await testGroqApiKey(key);
   return { success: true, available: Boolean(result?.available) };
+}
+
+async function handleTestWebSearch({ provider, apiKey, baseUrl, maxResults }) {
+  const settings = await getSettings();
+  const config = normalizeWebSearchConfig({
+    webSearchProvider: provider ?? settings.webSearchProvider,
+    webSearchApiKey: apiKey || settings.webSearchApiKey,
+    webSearchBaseUrl: baseUrl !== undefined ? baseUrl : settings.webSearchBaseUrl,
+    webSearchMaxResults: maxResults ?? settings.webSearchMaxResults,
+  });
+  const res = await searchWebWithProvider(config, "Bilibili", { timeoutMs: 15_000 });
+  return {
+    success: true,
+    provider: res.provider,
+    label: res.label,
+    count: res.results.length,
+    sampleTitle: res.results[0]?.title || "",
+  };
 }
 
 async function handleListModels({ apiKey, baseUrl }) {
@@ -1272,6 +1309,8 @@ if (typeof chrome !== "undefined" && chrome?.runtime?.onMessage) {
             return await handleGenerateAsrTranscript(payload);
           case "testGroqAsr":
             return await handleTestGroqAsr(payload);
+          case "testWebSearch":
+            return await handleTestWebSearch(payload);
           case "setActiveTrack":
             await store.set(activeTrackKey(payload.bvid, payload.cid), payload.lan || "");
             return { success: true };

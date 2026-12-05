@@ -56,13 +56,15 @@
           <label class="field-label" for="thinkingLevelSelect">思考等级</label>
           <select id="thinkingLevelSelect">
             <option value="off">关闭思考（快速，省 token）</option>
-            <option value="low">低</option>
-            <option value="medium">中</option>
-            <option value="high">高（更强，更慢更贵）</option>
+            <option value="low">低（Low）</option>
+            <option value="medium">中（Medium）</option>
+            <option value="high">高（High）</option>
+            <option value="xhigh">极高（X High）</option>
+            <option value="max">最大（Max）</option>
             <option value="default">跟随服务默认</option>
           </select>
           <p class="hint dim">
-            作用于「对话」与「测试连接」；「概览 / 翻译 / 润色 / 解释」自动关闭思考以提速并节省 token。DeepSeek 传 thinking，其他 OpenAI 兼容端点传 reasoning_effort，Anthropic 暂不附加。
+            全局生效于概览、对话、翻译、润色与解释，也可在侧边栏概览/对话栏随时快捷切换。DeepSeek 传 thinking，其他 OpenAI 兼容端点传 reasoning_effort，Anthropic 暂不附加。
           </p>
           <div class="button-row">
             <button id="listModelsBtn" class="ghost-btn" type="button">拉取模型</button>
@@ -97,6 +99,34 @@
           </div>
           <div id="asrTestResult" class="hint" role="status" aria-live="polite"></div>
           <p class="hint dim">无 B站字幕时，扩展先在浏览器中下载最低码率音轨，再直接上传 Groq，避免远端抓取 CDN 时的 403。</p>
+        </section>
+
+        <!-- 2.5 联网搜索 -->
+        <section class="group">
+          <h2>联网搜索 · Exa / Tavily</h2>
+          <label class="field-label" for="webSearchProviderSelect">搜索服务商</label>
+          <select id="webSearchProviderSelect">
+            <option value="exa">Exa Search（推荐，语义检索高亮）</option>
+            <option value="tavily">Tavily Search</option>
+          </select>
+          <label class="field-label" for="webSearchApiKeyInput">搜索 API Key</label>
+          <div class="key-row">
+            <input id="webSearchApiKeyInput" type="password" autocomplete="off" spellcheck="false" placeholder="Exa 或 Tavily API Key" />
+            <button id="toggleWebSearchKeyBtn" class="icon-btn" type="button" title="显示/隐藏" aria-label="显示或隐藏联网搜索密钥">◉</button>
+          </div>
+          <label class="field-label" for="webSearchBaseUrlInput">自定义接口地址（可选，留空走官方）</label>
+          <input id="webSearchBaseUrlInput" type="text" autocomplete="off" spellcheck="false" placeholder="默认：https://api.exa.ai/search" />
+          <label class="field-label" for="webSearchMaxResultsSelect">每次参考网页数</label>
+          <select id="webSearchMaxResultsSelect">
+            <option value="3">3 条（更快）</option>
+            <option value="5" selected>5 条（推荐）</option>
+            <option value="8">8 条（更全面）</option>
+          </select>
+          <div class="button-row">
+            <button id="testWebSearchBtn" class="ghost-btn" type="button">测试搜索</button>
+          </div>
+          <div id="webSearchTestResult" class="hint" role="status" aria-live="polite"></div>
+          <p class="hint dim">配置后可在侧边栏「对话」输入栏一键开关「联网」，结合视频字幕与实时网页资料回答并附参考来源。</p>
         </section>
 
         <!-- 3. 阅读外观 -->

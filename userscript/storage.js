@@ -130,7 +130,10 @@ export function parseDataBackup(text) {
       data[key] = validateDataValue(key, value);
     }
   }
-  const includesApiKeys = Object.hasOwn(data.settings || {}, "aiApiKey") || Object.hasOwn(data.settings || {}, "asrGroqApiKey");
+  const includesApiKeys =
+    Object.hasOwn(data.settings || {}, "aiApiKey") ||
+    Object.hasOwn(data.settings || {}, "asrGroqApiKey") ||
+    Object.hasOwn(data.settings || {}, "webSearchApiKey");
   return { data, includesApiKeys };
 }
 

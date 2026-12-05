@@ -102,6 +102,15 @@
         <div class="panel-toolbar">
           <button id="generateOverviewBtn" class="primary-btn" type="button">生成 AI 概览</button>
           <div class="toolbar-actions">
+            <select id="overviewThinkingSelect" class="thinking-quick-select" title="思考等级（全局同步并自动保存）" aria-label="概览思考等级">
+              <option value="off">思考：关</option>
+              <option value="low">思考：低</option>
+              <option value="medium">思考：中</option>
+              <option value="high">思考：高</option>
+              <option value="xhigh">思考：极高</option>
+              <option value="max">思考：最大</option>
+              <option value="default">思考：默认</option>
+            </select>
             <button id="exportOverviewBtn" class="icon-btn" title="导出概览" aria-label="导出概览" type="button">↓</button>
             <button id="regenerateOverviewBtn" class="icon-btn" title="重新生成" aria-label="重新生成" type="button">↻</button>
           </div>
@@ -143,17 +152,34 @@
           <button class="prompt-chip" type="button" data-prompt="解释当前视频片段在讲什么背景与概念">解释当前片段</button>
         </div>
         <div class="chat-composer">
+          <div class="chat-composer-bar">
+            <div class="chat-composer-controls">
+              <button
+                id="chatWebSearchBtn"
+                class="web-search-toggle"
+                type="button"
+                aria-pressed="false"
+                title="开启后将结合 Exa / Tavily 实时联网搜索回答问题"
+              >联网：关</button>
+              <select id="chatThinkingSelect" class="thinking-quick-select" title="思考等级（全局同步并自动保存）" aria-label="对话思考等级">
+                <option value="off">思考：关</option>
+                <option value="low">思考：低</option>
+                <option value="medium">思考：中</option>
+                <option value="high">思考：高</option>
+                <option value="xhigh">思考：极高</option>
+                <option value="max">思考：最大</option>
+                <option value="default">思考：默认</option>
+              </select>
+            </div>
+            <button id="sendChatBtn" class="primary-btn" type="button">发送</button>
+          </div>
           <textarea
             id="chatInput"
             rows="2"
-            placeholder="基于视频字幕提问 (Enter 发送 / Shift+Enter 换行)…"
+            placeholder="基于视频字幕提问，开启「联网」可结合实时网络检索 (Enter 发送 / Shift+Enter 换行)…"
             spellcheck="false"
             aria-label="提问输入框"
           ></textarea>
-          <div class="chat-composer-row">
-            <span class="chat-keyboard-hint dim">Enter 发送 / Shift+Enter 换行</span>
-            <button id="sendChatBtn" class="primary-btn" type="button">发送</button>
-          </div>
         </div>
       </section>
 
@@ -256,13 +282,15 @@
             <label class="field-label" for="thinkingLevelSelect">思考等级</label>
             <select id="thinkingLevelSelect">
               <option value="off">关闭思考（快速，省 token）</option>
-              <option value="low">低</option>
-              <option value="medium">中</option>
-              <option value="high">高（更强，更慢更贵）</option>
+              <option value="low">低（Low）</option>
+              <option value="medium">中（Medium）</option>
+              <option value="high">高（High）</option>
+              <option value="xhigh">极高（X High）</option>
+              <option value="max">最大（Max）</option>
               <option value="default">跟随服务默认</option>
             </select>
             <p class="hint dim">
-              作用于「对话」与「测试连接」；「概览 / 翻译 / 润色 / 解释」自动关闭思考以提速并节省 token。DeepSeek 传 thinking，其他 OpenAI 兼容端点传 reasoning_effort，Anthropic 暂不附加。
+              全局生效于概览、对话、翻译、润色与解释，也可在概览/对话栏随时快捷切换。DeepSeek 传 thinking，其他 OpenAI 兼容端点传 reasoning_effort，Anthropic 暂不附加。
             </p>
             <div class="button-row">
               <button id="listModelsBtn" class="ghost-btn" type="button">拉取模型</button>
@@ -302,6 +330,39 @@
             </div>
             <div id="asrTestResult" class="hint" role="status" aria-live="polite"></div>
             <p class="hint dim">无 B站字幕时可手动生成 AI 字幕。由浏览器先取得 B站音轨再上传 Groq，避免 Groq 直读 CDN 的 403。</p>
+          </div>
+        </details>
+
+        <!-- 2.5 联网搜索 -->
+        <details class="settings-accordion" id="accordionWebSearch">
+          <summary class="accordion-head">
+            <span class="accordion-title">联网搜索 · Exa / Tavily</span>
+            <span class="accordion-badge" id="webSearchConfigBadge">未配置</span>
+          </summary>
+          <div class="accordion-body">
+            <label class="field-label" for="webSearchProviderSelect">搜索服务商</label>
+            <select id="webSearchProviderSelect">
+              <option value="exa">Exa Search（推荐，语义检索高亮）</option>
+              <option value="tavily">Tavily Search</option>
+            </select>
+            <label class="field-label" for="webSearchApiKeyInput">搜索 API Key</label>
+            <div class="key-row">
+              <input id="webSearchApiKeyInput" type="password" autocomplete="off" spellcheck="false" placeholder="Exa 或 Tavily API Key" />
+              <button id="toggleWebSearchKeyBtn" class="icon-btn" type="button" title="显示/隐藏" aria-label="显示或隐藏联网搜索密钥">◉</button>
+            </div>
+            <label class="field-label" for="webSearchBaseUrlInput">自定义接口地址（可选，留空走官方）</label>
+            <input id="webSearchBaseUrlInput" type="text" autocomplete="off" spellcheck="false" placeholder="默认：https://api.exa.ai/search" />
+            <label class="field-label" for="webSearchMaxResultsSelect">每次参考网页数</label>
+            <select id="webSearchMaxResultsSelect">
+              <option value="3">3 条（更快）</option>
+              <option value="5" selected>5 条（推荐）</option>
+              <option value="8">8 条（更全面）</option>
+            </select>
+            <div class="button-row">
+              <button id="testWebSearchBtn" class="ghost-btn" type="button">测试搜索</button>
+            </div>
+            <div id="webSearchTestResult" class="hint" role="status" aria-live="polite"></div>
+            <p class="hint dim">配置后可在「对话」输入栏一键开关「联网」，让 AI 结合视频字幕与实时网页资料作答并附参考链接。</p>
           </div>
         </details>
 

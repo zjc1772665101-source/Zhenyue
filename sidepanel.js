@@ -29,11 +29,19 @@ import {
   buildNotesMarkdown,
 } from "./lib/export.js";
 import {
+  THINKING_LEVELS,
   normalizeProviderConfig,
-  resolveTaskConfig,
   requestAiCompletionStream,
   parseLooseJson,
 } from "./lib/ai.js";
+import {
+  WEB_SEARCH_PROVIDERS,
+  normalizeWebSearchConfig,
+  buildWebSearchQuery,
+  formatWebSearchContext,
+  isSafeHttpUrl,
+  searchWebWithProvider,
+} from "./lib/web-search.js";
 import {
   compactTranscriptForOverview,
   validChapterCount,
@@ -89,6 +97,11 @@ const state = {
     asrGroqApiKey: "",
     asrModel: "whisper-large-v3",
     asrLanguage: "auto",
+    webSearchProvider: "exa",
+    webSearchApiKey: "",
+    webSearchBaseUrl: "",
+    webSearchMaxResults: 5,
+    chatWebSearchEnabled: false,
     targetLanguage: "English",
     customLanguage: "",
     thinkingLevel: "off",
@@ -198,6 +211,7 @@ const searchCloseBtn = $("searchCloseBtn");
 
 // 概览相关 DOM
 const generateOverviewBtn = $("generateOverviewBtn");
+const overviewThinkingSelect = $("overviewThinkingSelect");
 const regenerateOverviewBtn = $("regenerateOverviewBtn");
 const exportOverviewBtn = $("exportOverviewBtn");
 const overviewStatusEl = $("overviewStatus");
@@ -224,12 +238,15 @@ const clearChatBtn = $("clearChatBtn");
 const chatStatusEl = $("chatStatus");
 const chatMessagesEl = $("chatMessages");
 const chatQuickPrompts = $("chatQuickPrompts");
+const chatWebSearchBtn = $("chatWebSearchBtn");
+const chatThinkingSelect = $("chatThinkingSelect");
 const chatInput = $("chatInput");
 const sendChatBtn = $("sendChatBtn");
 
 // 设置相关 DOM
 const aiConfigBadge = $("aiConfigBadge");
 const groqConfigBadge = $("groqConfigBadge");
+const webSearchConfigBadge = $("webSearchConfigBadge");
 const typographyConfigBadge = $("typographyConfigBadge");
 const translationConfigBadge = $("translationConfigBadge");
 
@@ -250,6 +267,15 @@ const asrModelSelect = $("asrModelSelect");
 const asrLanguageSelect = $("asrLanguageSelect");
 const testAsrBtn = $("testAsrBtn");
 const asrTestResultEl = $("asrTestResult");
+
+const accordionWebSearch = $("accordionWebSearch");
+const webSearchProviderSelect = $("webSearchProviderSelect");
+const webSearchApiKeyInput = $("webSearchApiKeyInput");
+const toggleWebSearchKeyBtn = $("toggleWebSearchKeyBtn");
+const webSearchBaseUrlInput = $("webSearchBaseUrlInput");
+const webSearchMaxResultsSelect = $("webSearchMaxResultsSelect");
+const testWebSearchBtn = $("testWebSearchBtn");
+const webSearchTestResultEl = $("webSearchTestResult");
 
 const targetLanguageSelect = $("targetLanguageSelect");
 const customLanguageInput = $("customLanguageInput");
@@ -373,7 +399,11 @@ function cancelPendingRequests() {
   if (overviewSkeleton) overviewSkeleton.classList.add("hidden");
   if (overviewContentEl) overviewContentEl.classList.remove("hidden");
   if (translationTrackEl) translationTrackEl.classList.add("hidden");
-  if (sendChatBtn) sendChatBtn.disabled = false;
+  if (sendChatBtn) {
+    sendChatBtn.disabled = false;
+    sendChatBtn.textContent = "发送";
+    sendChatBtn.classList.remove("is-stopping");
+  }
   if (polishNoteBtn) polishNoteBtn.disabled = false;
   updateTranslateButton();
 }
@@ -1530,7 +1560,7 @@ async function loadOverview({ force = false } = {}) {
     if (!state.settingsLoaded) await loadSettings();
     if (!isCurrentTarget(expected, "overviewReqToken")) return;
 
-    const config = resolveTaskConfig(normalizeProviderConfig(state.settings), "overview");
+    const config = normalizeProviderConfig(state.settings);
     if (!config.apiKey || !config.baseUrl || !config.model) {
       throw new Error("请先在设置中配置好 AI 接口");
     }
@@ -1941,6 +1971,24 @@ function renderChat() {
     wrapper.className = `chat-msg ${isUser ? "user" : "ai"}`;
 
     const contentHtml = isUser ? escapeHtml(msg.content) : renderMarkdown(msg.content);
+    const validSources = Array.isArray(msg.sources)
+      ? msg.sources.filter((s) => s && isSafeHttpUrl(s.url))
+      : [];
+    const sourcesHtml = validSources.length
+      ? `
+        <div class="chat-sources">
+          <span class="chat-sources-label">联网参考来源（${validSources.length}）</span>
+          <div class="chat-sources-list">
+            ${validSources
+              .map(
+                (src, sIdx) =>
+                  `<a class="chat-source-link" href="${escapeHtml(src.url)}" target="_blank" rel="noopener noreferrer" title="${escapeHtml(src.title || src.url)}"><span class="chat-source-idx">[${sIdx + 1}]</span><span>${escapeHtml(src.title || src.url)}</span></a>`,
+              )
+              .join("")}
+          </div>
+        </div>
+      `
+      : "";
 
     wrapper.innerHTML = `
       <div class="chat-msg-head">
@@ -1951,6 +1999,7 @@ function renderChat() {
         </span>
       </div>
       <div class="chat-msg-text">${contentHtml}</div>
+      ${sourcesHtml}
     `;
 
     wrapper.querySelector('[data-action="copy"]').addEventListener("click", async () => {
@@ -1974,9 +2023,79 @@ function renderChat() {
   chatMessagesEl.scrollTop = chatMessagesEl.scrollHeight;
 }
 
+function setChatSendButtonState(sending) {
+  if (!sendChatBtn) return;
+  sendChatBtn.disabled = false;
+  sendChatBtn.textContent = sending ? "停止" : "发送";
+  sendChatBtn.classList.toggle("is-stopping", sending);
+}
+
+function updateChatWebSearchButton() {
+  if (!chatWebSearchBtn) return;
+  const webCfg = normalizeWebSearchConfig(state.settings);
+  const providerLabel = WEB_SEARCH_PROVIDERS[webCfg.provider]?.label || "联网";
+  const enabled = Boolean(state.settings.chatWebSearchEnabled);
+  const ready = Boolean(webCfg.apiKey);
+  chatWebSearchBtn.classList.toggle("active", enabled && ready);
+  chatWebSearchBtn.setAttribute("aria-pressed", String(enabled && ready));
+  chatWebSearchBtn.textContent = enabled && ready ? `联网：${providerLabel}` : "联网：关";
+  chatWebSearchBtn.title = ready
+    ? `当前联网搜索：${providerLabel}，点击切换开关`
+    : "点击前往设置配置 Exa / Tavily API Key 以启用联网搜索";
+}
+
+function syncThinkingLevelControls(level) {
+  const normalized = THINKING_LEVELS.includes(String(level)) ? String(level) : "off";
+  if (thinkingLevelSelect) thinkingLevelSelect.value = normalized;
+  if (overviewThinkingSelect) overviewThinkingSelect.value = normalized;
+  if (chatThinkingSelect) chatThinkingSelect.value = normalized;
+}
+
+async function applyQuickThinkingLevel(level) {
+  const normalized = THINKING_LEVELS.includes(String(level)) ? String(level) : "off";
+  state.settings.thinkingLevel = normalized;
+  syncThinkingLevelControls(normalized);
+  try {
+    const res = await send("setSettings", { settings: { thinkingLevel: normalized } });
+    if (res?.settings) state.settings = res.settings;
+    syncThinkingLevelControls(state.settings.thinkingLevel);
+  } catch (err) {
+    showToast(`保存思考等级失败：${err.message}`, "error");
+  }
+}
+
+async function toggleChatWebSearch() {
+  if (!state.settingsLoaded) await loadSettings();
+  const webCfg = normalizeWebSearchConfig(state.settings);
+  if (!webCfg.apiKey) {
+    showToast("请先在「设置 → 联网搜索」填写 Exa 或 Tavily API Key", "error");
+    switchTab("settings");
+    if (accordionWebSearch) accordionWebSearch.open = true;
+    webSearchApiKeyInput?.focus();
+    return;
+  }
+  const next = !state.settings.chatWebSearchEnabled;
+  state.settings.chatWebSearchEnabled = next;
+  updateChatWebSearchButton();
+  try {
+    const res = await send("setSettings", { settings: { chatWebSearchEnabled: next } });
+    if (res?.settings) state.settings = res.settings;
+    updateChatWebSearchButton();
+  } catch (err) {
+    showToast(`保存联网开关失败：${err.message}`, "error");
+  }
+}
+
 async function sendChat() {
+  if (state.chatSending) {
+    if (state.chatAbortController) {
+      state.chatAbortController.abort();
+      state.chatAbortController = null;
+    }
+    return;
+  }
   const text = chatInput.value.trim();
-  if (!text || state.chatSending) return;
+  if (!text) return;
   if (!state.video?.bvid || !state.segments.length) {
     showToast("请先加载视频字幕后再进行对话", "error");
     return;
@@ -1999,9 +2118,13 @@ async function sendChat() {
   state.chatAbortController = chatAbortController;
 
   state.chatSending = true;
-  sendChatBtn.disabled = true;
+  setChatSendButtonState(true);
+  if (chatStatusEl) {
+    chatStatusEl.className = "status-line";
+    chatStatusEl.textContent = "";
+  }
   state.chatMessages.push({ role: "user", content: text, ts: Date.now() });
-  state.chatMessages.push({ role: "assistant", content: "", ts: Date.now() });
+  state.chatMessages.push({ role: "assistant", content: "", ts: Date.now(), sources: [] });
   chatInput.value = "";
   resizeChatInput();
   renderChat();
@@ -2013,9 +2136,48 @@ async function sendChat() {
       throw new Error("请先在设置中配置好 AI 接口");
     }
 
+    let webSources = [];
+    let webContextBlock = "";
+    const webCfg = normalizeWebSearchConfig(state.settings);
+    if (state.settings.chatWebSearchEnabled && webCfg.apiKey) {
+      const providerLabel = WEB_SEARCH_PROVIDERS[webCfg.provider]?.label || "联网";
+      const textEl = chatMessagesEl.querySelector(".chat-msg:last-child .chat-msg-text");
+      if (textEl) textEl.textContent = `正在通过 ${providerLabel} 联网搜索…`;
+      try {
+        const searchQuery = buildWebSearchQuery(text, state.video?.title || "");
+        const searchRes = await searchWebWithProvider(webCfg, searchQuery, {
+          signal: chatAbortController.signal,
+        });
+        if (!isCurrentTarget(expected, "chatReqToken")) return;
+        webSources = searchRes.results || [];
+        webContextBlock = formatWebSearchContext(webSources);
+        const lastMsg = state.chatMessages[state.chatMessages.length - 1];
+        if (lastMsg) lastMsg.sources = webSources;
+        if (chatStatusEl) {
+          chatStatusEl.className = "status-line";
+          chatStatusEl.textContent = webSources.length
+            ? `已通过 ${providerLabel} 检索到 ${webSources.length} 条网页参考`
+            : `${providerLabel} 未检索到额外网页，将仅基于字幕作答`;
+        }
+      } catch (searchErr) {
+        if (searchErr?.userAborted) throw searchErr;
+        if (chatStatusEl) {
+          chatStatusEl.className = "status-line error";
+          chatStatusEl.textContent = `联网搜索失败，已降级为仅基于字幕作答：${searchErr.message}`;
+        }
+      }
+    }
+
     const transcriptText = compactTranscriptForOverview(state.segments);
     const tpl = await loadPromptTemplate("chat.md");
-    const systemPrompt = tpl.replace("{{transcript}}", transcriptText);
+    let systemPrompt = tpl.replace("{{transcript}}", transcriptText);
+    if (webContextBlock) {
+      systemPrompt +=
+        "\n\n## 联网搜索参考资料（实时检索）\n" +
+        "补充规则：本轮已开启联网搜索。你可以结合「视频字幕」与下方「联网搜索参考资料」综合回答；" +
+        "请清晰区分视频内观点与联网补充信息，引用网页资料时在句末标注对应编号（如 [1]、[2]），不要编造未出现的来源。\n\n" +
+        webContextBlock;
+    }
 
     const history = state.chatMessages
       .filter((m) => m.content)
@@ -2023,20 +2185,22 @@ async function sendChat() {
 
     let fullReply = "";
     const startedAt = Date.now();
+    let reasoningChars = 0;
     let lastReasoningPaintAt = 0;
     await requestAiCompletionStream(
       config,
       [{ role: "system", content: systemPrompt }, ...history],
       {
         signal: chatAbortController.signal,
-        onReasoningDelta: () => {
+        onReasoningDelta: (delta) => {
           if (fullReply || !isCurrentTarget(expected, "chatReqToken")) return;
+          reasoningChars += delta.length;
           const now = Date.now();
           if (now - lastReasoningPaintAt < 250) return;
           lastReasoningPaintAt = now;
           const textEl = chatMessagesEl.querySelector(".chat-msg:last-child .chat-msg-text");
           if (textEl) {
-            textEl.textContent = `AI 正在思考（${((now - startedAt) / 1000).toFixed(1)}s）…`;
+            textEl.textContent = `AI 正在思考（${((now - startedAt) / 1000).toFixed(1)}s · ${reasoningChars} 字）…`;
           }
         },
         onDelta: (delta) => {
@@ -2050,6 +2214,9 @@ async function sendChat() {
         },
       },
     );
+    if (isCurrentTarget(expected, "chatReqToken") && webSources.length) {
+      renderChat();
+    }
   } catch (err) {
     if (isCurrentTarget(expected, "chatReqToken")) {
       if (err?.userAborted) {
@@ -2069,7 +2236,7 @@ async function sendChat() {
     }
     if (isCurrentTarget(expected, "chatReqToken")) {
       state.chatSending = false;
-      sendChatBtn.disabled = false;
+      setChatSendButtonState(false);
       saveChat();
     }
   }
@@ -2366,6 +2533,15 @@ async function loadSettings() {
     asrGroqApiKeyInput.value = state.settings.asrGroqApiKey || "";
     asrModelSelect.value = state.settings.asrModel || "whisper-large-v3";
     asrLanguageSelect.value = state.settings.asrLanguage || "auto";
+    if (webSearchProviderSelect) {
+      webSearchProviderSelect.value = state.settings.webSearchProvider || "exa";
+      updateWebSearchPlaceholder();
+    }
+    if (webSearchApiKeyInput) webSearchApiKeyInput.value = state.settings.webSearchApiKey || "";
+    if (webSearchBaseUrlInput) webSearchBaseUrlInput.value = state.settings.webSearchBaseUrl || "";
+    if (webSearchMaxResultsSelect) {
+      webSearchMaxResultsSelect.value = String(state.settings.webSearchMaxResults || 5);
+    }
     baseUrlInput.value = state.settings.aiBaseUrl || "";
     const savedModel = String(state.settings.aiModel || "").trim();
     if (savedModel) {
@@ -2374,7 +2550,8 @@ async function loadSettings() {
       setModelSelectOptions([], "__custom__");
     }
     modelInput.value = "";
-    thinkingLevelSelect.value = state.settings.thinkingLevel || "off";
+    syncThinkingLevelControls(state.settings.thinkingLevel || "off");
+    updateChatWebSearchButton();
     targetLanguageSelect.value = state.settings.targetLanguage || "English";
     customLanguageInput.value = state.settings.customLanguage || "";
     showMarkButtonCheckbox.checked = state.settings.showMarkButton !== false;
@@ -2405,6 +2582,17 @@ function updateSettingsBadges() {
   } else {
     groqConfigBadge.textContent = "未配置";
     groqConfigBadge.className = "accordion-badge";
+  }
+
+  if (webSearchConfigBadge && webSearchApiKeyInput) {
+    if (webSearchApiKeyInput.value.trim()) {
+      const pLabel = WEB_SEARCH_PROVIDERS[webSearchProviderSelect?.value]?.label || "Exa";
+      webSearchConfigBadge.textContent = `${pLabel} 已就绪`;
+      webSearchConfigBadge.className = "accordion-badge ok";
+    } else {
+      webSearchConfigBadge.textContent = "未配置";
+      webSearchConfigBadge.className = "accordion-badge";
+    }
   }
 
   typographyConfigBadge.textContent = `${readingFontSizeRange.value}px`;
@@ -2548,6 +2736,11 @@ async function saveSettings() {
     asrGroqApiKey: asrGroqApiKeyInput.value.trim(),
     asrModel: asrModelSelect.value,
     asrLanguage: asrLanguageSelect.value,
+    webSearchProvider: webSearchProviderSelect ? webSearchProviderSelect.value : "exa",
+    webSearchApiKey: webSearchApiKeyInput ? webSearchApiKeyInput.value.trim() : "",
+    webSearchBaseUrl: webSearchBaseUrlInput ? webSearchBaseUrlInput.value.trim() : "",
+    webSearchMaxResults: webSearchMaxResultsSelect ? Number(webSearchMaxResultsSelect.value) || 5 : 5,
+    chatWebSearchEnabled: Boolean(state.settings.chatWebSearchEnabled),
     aiBaseUrl: baseUrlInput.value.trim(),
     aiModel: modelVal,
     thinkingLevel: thinkingLevelSelect.value,
@@ -2561,6 +2754,8 @@ async function saveSettings() {
   try {
     const res = await send("setSettings", { settings });
     state.settings = res.settings;
+    syncThinkingLevelControls(state.settings.thinkingLevel);
+    updateChatWebSearchButton();
     updateSettingsBadges();
     typographyStatus.textContent = "✓ 所有设置已保存";
     typographyStatus.className = "hint ok";
@@ -2862,6 +3057,7 @@ function downloadFile(content, filename, type) {
 
 // 4. 概览
 generateOverviewBtn.addEventListener("click", () => loadOverview({ force: false }));
+overviewThinkingSelect?.addEventListener("change", () => applyQuickThinkingLevel(overviewThinkingSelect.value));
 regenerateOverviewBtn.addEventListener("click", () => loadOverview({ force: true }));
 exportOverviewBtn.addEventListener("click", () => {
   if (!state.overview) return;
@@ -2871,12 +3067,14 @@ exportOverviewBtn.addEventListener("click", () => {
 
 // 5. 对话
 sendChatBtn.addEventListener("click", sendChat);
+chatWebSearchBtn?.addEventListener("click", toggleChatWebSearch);
+chatThinkingSelect?.addEventListener("change", () => applyQuickThinkingLevel(chatThinkingSelect.value));
 regenerateChatBtn.addEventListener("click", regenerateChat);
 chatInput.addEventListener("input", resizeChatInput);
 chatInput.addEventListener("keydown", (e) => {
   if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
     e.preventDefault();
-    sendChat();
+    if (!state.chatSending) sendChat();
   }
 });
 
@@ -2896,7 +3094,7 @@ clearChatBtn.addEventListener("click", async () => {
   }
   ++state.chatReqToken;
   state.chatSending = false;
-  sendChatBtn.disabled = false;
+  setChatSendButtonState(false);
   state.chatMessages = [];
   await chrome.storage.local.remove(chatKey(state.video.bvid, state.video.cid));
   renderChat();
@@ -3041,6 +3239,49 @@ testAsrBtn.addEventListener("click", async () => {
     asrTestResultEl.textContent = err.message;
     asrTestResultEl.className = "hint error";
   }
+});
+
+function updateWebSearchPlaceholder() {
+  if (!webSearchBaseUrlInput) return;
+  const provider = webSearchProviderSelect?.value === "tavily" ? "tavily" : "exa";
+  webSearchBaseUrlInput.placeholder = `默认：${WEB_SEARCH_PROVIDERS[provider].defaultEndpoint}`;
+}
+
+webSearchProviderSelect?.addEventListener("change", () => {
+  updateWebSearchPlaceholder();
+  updateSettingsBadges();
+});
+
+toggleWebSearchKeyBtn?.addEventListener("click", () => {
+  if (!webSearchApiKeyInput) return;
+  webSearchApiKeyInput.type = webSearchApiKeyInput.type === "text" ? "password" : "text";
+});
+
+testWebSearchBtn?.addEventListener("click", async () => {
+  if (!webSearchTestResultEl) return;
+  webSearchTestResultEl.textContent = "正在测试联网搜索…";
+  webSearchTestResultEl.className = "hint";
+  testWebSearchBtn.disabled = true;
+  try {
+    const res = await send("testWebSearch", {
+      provider: webSearchProviderSelect?.value || "exa",
+      apiKey: webSearchApiKeyInput?.value.trim() || "",
+      baseUrl: webSearchBaseUrlInput?.value.trim() || "",
+      maxResults: Number(webSearchMaxResultsSelect?.value) || 5,
+    });
+    webSearchTestResultEl.textContent = `${res.label} 搜索成功（返回 ${res.count} 条结果）`;
+    webSearchTestResultEl.className = "hint ok";
+    updateSettingsBadges();
+  } catch (err) {
+    webSearchTestResultEl.textContent = err.message;
+    webSearchTestResultEl.className = "hint error";
+  } finally {
+    testWebSearchBtn.disabled = false;
+  }
+});
+
+thinkingLevelSelect?.addEventListener("change", () => {
+  applyQuickThinkingLevel(thinkingLevelSelect.value);
 });
 
 const PROVIDER_PRESETS = {
