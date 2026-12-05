@@ -28,7 +28,19 @@ import {
   buildOverviewMarkdown,
   buildNotesMarkdown,
 } from "./lib/export.js";
-import { normalizeProviderConfig, requestAiCompletionStream } from "./lib/ai.js";
+import {
+  normalizeProviderConfig,
+  resolveTaskConfig,
+  requestAiCompletionStream,
+  parseLooseJson,
+} from "./lib/ai.js";
+import {
+  compactTranscriptForOverview,
+  validChapterCount,
+  minChaptersForSegments,
+  normalizeOverviewData,
+  extractStreamingOverviewPreview,
+} from "./lib/overview.js";
 import {
   TYPOGRAPHY_DEFAULTS,
   applyTypographySettings,
@@ -68,6 +80,8 @@ const state = {
   asrGenerating: false,
   overview: null,
   overviewGenerating: false,
+  overviewAbortController: null,
+  chatAbortController: null,
   settings: {
     aiApiKey: "",
     aiBaseUrl: "",
@@ -335,13 +349,26 @@ function cancelPendingRequests() {
   ++state.explainReqToken;
   ++state.polishReqToken;
 
+  if (state.overviewAbortController) {
+    state.overviewAbortController.abort();
+    state.overviewAbortController = null;
+  }
+  if (state.chatAbortController) {
+    state.chatAbortController.abort();
+    state.chatAbortController = null;
+  }
+
+  state.overviewGenerating = false;
   state.asrGenerating = false;
   state.chatSending = false;
   state.translating = false;
   state.explaining = false;
   state.polishing = false;
 
-  if (generateOverviewBtn) generateOverviewBtn.disabled = false;
+  if (generateOverviewBtn) {
+    generateOverviewBtn.disabled = false;
+    generateOverviewBtn.textContent = "生成 AI 概览";
+  }
   if (regenerateOverviewBtn) regenerateOverviewBtn.classList.remove("spinning");
   if (overviewSkeleton) overviewSkeleton.classList.add("hidden");
   if (overviewContentEl) overviewContentEl.classList.remove("hidden");
@@ -1418,8 +1445,34 @@ function jumpToMatch(matchIdx) {
 }
 
 // ============================================================
-// AI 概览 (Overview)
+// AI 概览 (Overview — 侧边栏直连 SSE 流式 + 渐进渲染)
 // ============================================================
+
+let analysisPromptTemplateCache = "";
+let chatPromptTemplateCache = "";
+
+async function loadPromptTemplate(fileName) {
+  if (fileName === "analysis.md" && analysisPromptTemplateCache) {
+    return analysisPromptTemplateCache;
+  }
+  if (fileName === "chat.md" && chatPromptTemplateCache) {
+    return chatPromptTemplateCache;
+  }
+  const url = chrome.runtime.getURL(`prompts/${fileName}`);
+  const response = await fetch(url);
+  if (!response.ok) throw new Error(`读取提示词模板失败：${fileName}`);
+  const text = await response.text();
+  if (fileName === "analysis.md") analysisPromptTemplateCache = text;
+  if (fileName === "chat.md") chatPromptTemplateCache = text;
+  return text;
+}
+
+function abortOverviewGeneration() {
+  if (state.overviewAbortController) {
+    state.overviewAbortController.abort();
+    state.overviewAbortController = null;
+  }
+}
 
 async function loadOverview({ force = false } = {}) {
   if (!state.video?.bvid) {
@@ -1427,6 +1480,14 @@ async function loadOverview({ force = false } = {}) {
     return;
   }
 
+  // 生成进行中再次点击主按钮时触发取消；点击重新生成则中止旧请求后立即重开
+  if (state.overviewGenerating && !force) {
+    abortOverviewGeneration();
+    return;
+  }
+  abortOverviewGeneration();
+
+  const previousOverview = state.overview;
   const token = ++state.overviewReqToken;
   const expected = {
     viewToken: state.viewToken,
@@ -1436,38 +1497,207 @@ async function loadOverview({ force = false } = {}) {
     token,
   };
 
+  state.overviewGenerating = true;
   generateOverviewBtn.disabled = true;
   regenerateOverviewBtn.classList.add("spinning");
   overviewSkeleton.classList.remove("hidden");
   overviewContentEl.classList.add("hidden");
+  overviewStatusEl.className = "status-line";
   overviewStatusEl.textContent = "";
+
+  const abortController = new AbortController();
+  state.overviewAbortController = abortController;
+  let elapsedTimer = null;
 
   try {
     if (!(await ensureTranscriptForOverview(expected))) return;
 
-    overviewSkeletonStatus.textContent = "AI 正在深入精读与梳理概览…";
-    const result = await send("generateOverview", {
-      bvid: state.video.bvid,
-      cid: state.video.cid,
-      lan: state.track?.lan || "",
-      segments: state.segments,
-      force,
-    });
+    const lan = state.track?.lan || "";
+    const cacheKey = `digest:${state.video.bvid}:${state.video.cid || 0}:${lan}`;
+    if (!force) {
+      try {
+        const cachedRes = await chrome.storage.local.get(cacheKey);
+        const cached = cachedRes[cacheKey];
+        if (!isCurrentTarget(expected, "overviewReqToken")) return;
+        if (cached?.summary || cached?.chapters?.length) {
+          state.overview = { ...cached, cached: true };
+          renderOverview();
+          return;
+        }
+      } catch {}
+    }
 
+    if (!state.settingsLoaded) await loadSettings();
     if (!isCurrentTarget(expected, "overviewReqToken")) return;
 
-    state.overview = result;
+    const config = resolveTaskConfig(normalizeProviderConfig(state.settings), "overview");
+    if (!config.apiKey || !config.baseUrl || !config.model) {
+      throw new Error("请先在设置中配置好 AI 接口");
+    }
+
+    // 进入 AI 流式请求阶段后允许随时取消
+    generateOverviewBtn.disabled = false;
+    generateOverviewBtn.textContent = "取消生成";
+
+    const compactTranscript = compactTranscriptForOverview(state.segments);
+    const tpl = await loadPromptTemplate("analysis.md");
+    if (!isCurrentTarget(expected, "overviewReqToken")) return;
+    const prompt = tpl.replaceAll("{{transcript}}", compactTranscript);
+
+    const startedAt = Date.now();
+    let stage = "connecting";
+    let reasoningChars = 0;
+    let rawContent = "";
+    let hasPreview = false;
+    let lastRenderAt = 0;
+    let previewChaptersCount = 0;
+
+    const formatElapsed = () => `${((Date.now() - startedAt) / 1000).toFixed(1)}s`;
+    const updateProgressText = () => {
+      if (!isCurrentTarget(expected, "overviewReqToken")) return;
+      const elapsed = formatElapsed();
+      let text = `AI 正在精读与梳理概览 · ${elapsed}`;
+      if (stage === "thinking") {
+        text = `AI 正在思考 · ${elapsed}（${reasoningChars} 字）`;
+      } else if (stage === "streaming") {
+        text = previewChaptersCount > 0
+          ? `正在流式生成概览 · ${elapsed}（已生成 ${previewChaptersCount} 个章节）`
+          : `正在流式生成概览 · ${elapsed}`;
+      } else if (stage === "refining") {
+        text = `正在补全章节细节 · ${elapsed}`;
+      }
+      if (hasPreview) {
+        overviewStatusEl.className = "status-line";
+        overviewStatusEl.textContent = text;
+      } else {
+        overviewSkeletonStatus.textContent = text;
+      }
+    };
+
+    const maybeRenderStreamPreview = (forceRender = false) => {
+      const now = Date.now();
+      if (!forceRender && now - lastRenderAt < 80) return;
+      lastRenderAt = now;
+      const preview = extractStreamingOverviewPreview(rawContent, state.segments);
+      if (!preview) return;
+      previewChaptersCount = preview.chapters.length;
+      state.overview = preview;
+      if (!hasPreview) {
+        hasPreview = true;
+        overviewSkeleton.classList.add("hidden");
+        overviewContentEl.classList.remove("hidden");
+      }
+      renderOverview();
+      updateProgressText();
+    };
+
+    overviewSkeletonStatus.textContent = "AI 正在精读与梳理概览…";
+    elapsedTimer = setInterval(updateProgressText, 500);
+
+    let content = await requestAiCompletionStream(
+      config,
+      [{ role: "user", content: prompt }],
+      {
+        json: true,
+        signal: abortController.signal,
+        onReasoningDelta: (delta) => {
+          if (!isCurrentTarget(expected, "overviewReqToken")) return;
+          reasoningChars += delta.length;
+          if (stage === "connecting") {
+            stage = "thinking";
+            updateProgressText();
+          }
+        },
+        onDelta: (delta) => {
+          if (!isCurrentTarget(expected, "overviewReqToken")) return;
+          rawContent += delta;
+          if (stage !== "streaming") {
+            stage = "streaming";
+            updateProgressText();
+          }
+          maybeRenderStreamPreview(false);
+        },
+      },
+    );
+
+    if (!isCurrentTarget(expected, "overviewReqToken")) return;
+    let parsed = parseLooseJson(content);
+
+    const minChapters = minChaptersForSegments(state.segments);
+    if (validChapterCount(parsed) < minChapters) {
+      stage = "refining";
+      rawContent = "";
+      updateProgressText();
+      try {
+        const refined = await requestAiCompletionStream(
+          config,
+          [
+            { role: "user", content: prompt },
+            { role: "assistant", content },
+            {
+              role: "user",
+              content:
+                `刚才的章节太少。请重新输出完整 JSON：章节至少 ${Math.max(4, minChapters + 2)} 段、从头到尾覆盖全片，time 用数字秒数或 mm:ss，对应该段第一条字幕的真实起始时间。`,
+            },
+          ],
+          {
+            json: true,
+            signal: abortController.signal,
+            onDelta: (delta) => {
+              if (!isCurrentTarget(expected, "overviewReqToken")) return;
+              rawContent += delta;
+              maybeRenderStreamPreview(false);
+            },
+          },
+        );
+        if (!isCurrentTarget(expected, "overviewReqToken")) return;
+        parsed = parseLooseJson(refined);
+      } catch (refineErr) {
+        if (refineErr?.userAborted) throw refineErr;
+        // 容错：补齐失败则保留第一次生成的结果
+      }
+    }
+
+    const overview = normalizeOverviewData(parsed, state.segments);
+    await chrome.storage.local.set({ [cacheKey]: { ...overview, fetchedAt: Date.now() } });
+    if (!isCurrentTarget(expected, "overviewReqToken")) return;
+
+    state.overview = { ...overview, cached: false };
     renderOverview();
+    overviewStatusEl.className = "status-line";
+    overviewStatusEl.textContent = `概览已生成（用时 ${formatElapsed()}，${overview.chapters.length} 个章节）`;
   } catch (err) {
     if (!isCurrentTarget(expected, "overviewReqToken")) return;
-    overviewStatusEl.className = "status-line error";
-    overviewStatusEl.textContent = `生成失败：${err.message}`;
+    if (err?.userAborted) {
+      state.overview = previousOverview;
+      if (previousOverview) {
+        renderOverview();
+      } else {
+        renderEmpty(
+          overviewContentEl,
+          EMPTY_GLYPHS.overview,
+          ["这个视频还没有概览", "点击上方「生成 AI 概览」开始"],
+          { glyphHtml: true },
+        );
+      }
+      overviewStatusEl.className = "status-line";
+      overviewStatusEl.textContent = "已取消生成概览";
+    } else {
+      overviewStatusEl.className = "status-line error";
+      overviewStatusEl.textContent = `生成失败：${err.message}`;
+    }
   } finally {
     if (isCurrentTarget(expected, "overviewReqToken")) {
+      state.overviewGenerating = false;
       generateOverviewBtn.disabled = false;
+      generateOverviewBtn.textContent = "生成 AI 概览";
       regenerateOverviewBtn.classList.remove("spinning");
       overviewSkeleton.classList.add("hidden");
       overviewContentEl.classList.remove("hidden");
+    }
+    if (elapsedTimer) clearInterval(elapsedTimer);
+    if (state.overviewAbortController === abortController) {
+      state.overviewAbortController = null;
     }
   }
 }
@@ -1761,6 +1991,13 @@ async function sendChat() {
     token,
   };
 
+  if (state.chatAbortController) {
+    state.chatAbortController.abort();
+    state.chatAbortController = null;
+  }
+  const chatAbortController = new AbortController();
+  state.chatAbortController = chatAbortController;
+
   state.chatSending = true;
   sendChatBtn.disabled = true;
   state.chatMessages.push({ role: "user", content: text, ts: Date.now() });
@@ -1776,14 +2013,8 @@ async function sendChat() {
       throw new Error("请先在设置中配置好 AI 接口");
     }
 
-    const transcriptText = state.segments
-      .slice(0, 500)
-      .map((s) => `[${secondsToTimestamp(s.from)}] ${s.content}`)
-      .join("\n");
-
-    const promptUrl = chrome.runtime.getURL("prompts/chat.md");
-    const res = await fetch(promptUrl);
-    const tpl = await res.text();
+    const transcriptText = compactTranscriptForOverview(state.segments);
+    const tpl = await loadPromptTemplate("chat.md");
     const systemPrompt = tpl.replace("{{transcript}}", transcriptText);
 
     const history = state.chatMessages
@@ -1791,10 +2022,23 @@ async function sendChat() {
       .map((m) => ({ role: m.role, content: m.content }));
 
     let fullReply = "";
+    const startedAt = Date.now();
+    let lastReasoningPaintAt = 0;
     await requestAiCompletionStream(
       config,
       [{ role: "system", content: systemPrompt }, ...history],
       {
+        signal: chatAbortController.signal,
+        onReasoningDelta: () => {
+          if (fullReply || !isCurrentTarget(expected, "chatReqToken")) return;
+          const now = Date.now();
+          if (now - lastReasoningPaintAt < 250) return;
+          lastReasoningPaintAt = now;
+          const textEl = chatMessagesEl.querySelector(".chat-msg:last-child .chat-msg-text");
+          if (textEl) {
+            textEl.textContent = `AI 正在思考（${((now - startedAt) / 1000).toFixed(1)}s）…`;
+          }
+        },
         onDelta: (delta) => {
           if (!isCurrentTarget(expected, "chatReqToken")) return;
           fullReply += delta;
@@ -1808,11 +2052,21 @@ async function sendChat() {
     );
   } catch (err) {
     if (isCurrentTarget(expected, "chatReqToken")) {
-      const last = state.chatMessages[state.chatMessages.length - 1];
-      if (last) last.content = `回答中断：${err.message}`;
-      renderChat();
+      if (err?.userAborted) {
+        if (!state.chatMessages[state.chatMessages.length - 1]?.content) {
+          state.chatMessages.pop();
+        }
+        renderChat();
+      } else {
+        const last = state.chatMessages[state.chatMessages.length - 1];
+        if (last) last.content = `回答中断：${err.message}`;
+        renderChat();
+      }
     }
   } finally {
+    if (state.chatAbortController === chatAbortController) {
+      state.chatAbortController = null;
+    }
     if (isCurrentTarget(expected, "chatReqToken")) {
       state.chatSending = false;
       sendChatBtn.disabled = false;
@@ -2636,6 +2890,13 @@ chatQuickPrompts.querySelectorAll(".prompt-chip").forEach((chip) => {
 
 clearChatBtn.addEventListener("click", async () => {
   if (!window.confirm("确定清空当前对话记录吗？")) return;
+  if (state.chatAbortController) {
+    state.chatAbortController.abort();
+    state.chatAbortController = null;
+  }
+  ++state.chatReqToken;
+  state.chatSending = false;
+  sendChatBtn.disabled = false;
   state.chatMessages = [];
   await chrome.storage.local.remove(chatKey(state.video.bvid, state.video.cid));
   renderChat();

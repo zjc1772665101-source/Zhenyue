@@ -4,6 +4,7 @@ import {
   detectProviderKind,
   migrateLegacySettings,
   normalizeProviderConfig,
+  resolveTaskConfig,
   completionUrl,
   modelsUrl,
   parseModelList,
@@ -472,4 +473,62 @@ test("流式请求收到包装 JSON 及包装 SSE 均支持 data.choices", async
       assert.deepEqual(chunks, ["你好"]);
     });
   }
+});
+
+test("resolveTaskConfig 为结构化快速任务关闭思考，对话与测试保留用户等级", () => {
+  const highCfg = { ...COMPAT_CONFIG, thinkingLevel: "high" };
+  for (const task of ["overview", "translate", "polish", "explain"]) {
+    const resolved = resolveTaskConfig(highCfg, task);
+    assert.equal(resolved.thinkingLevel, "off");
+    assert.equal(highCfg.thinkingLevel, "high");
+  }
+  assert.equal(resolveTaskConfig(highCfg, "chat").thinkingLevel, "high");
+  assert.equal(resolveTaskConfig(highCfg, "test").thinkingLevel, "high");
+});
+
+test("流式 JSON 请求在服务端不支持 response_format (400) 时仅回退一次", async () => {
+  const bodies = [];
+  await withFixtureFetch(async (_url, init) => {
+    bodies.push(JSON.parse(init.body));
+    if (bodies.length === 1) {
+      return new Response('{"error":"response_format not supported with stream"}', { status: 400 });
+    }
+    return sseResponse([
+      { choices: [{ delta: { reasoning_content: "先分析" } }] },
+      { choices: [{ delta: { content: '{"summary":"完成"}' }, finish_reason: "stop" }] },
+    ]);
+  }, async () => {
+    const reasoning = [];
+    const deltas = [];
+    const out = await requestAiCompletionStream(COMPAT_CONFIG, MESSAGES, {
+      json: true,
+      onReasoningDelta: (d) => reasoning.push(d),
+      onDelta: (d) => deltas.push(d),
+    });
+    assert.equal(bodies.length, 2);
+    assert.equal(bodies[0].stream, true);
+    assert.deepEqual(bodies[0].response_format, { type: "json_object" });
+    assert.equal(bodies[1].stream, true);
+    assert.equal(bodies[1].response_format, undefined);
+    assert.deepEqual(reasoning, ["先分析"]);
+    assert.deepEqual(deltas, ['{"summary":"完成"}']);
+    assert.deepEqual(parseLooseJson(out), { summary: "完成" });
+  });
+});
+
+test("流式请求支持外部 AbortSignal 主动取消并标记 userAborted", async () => {
+  const ac = new AbortController();
+  await withFixtureFetch(async (_url, init) => {
+    return new Promise((_resolve, reject) => {
+      const onAbort = () => reject(new DOMException("aborted", "AbortError"));
+      if (init.signal.aborted) onAbort();
+      else init.signal.addEventListener("abort", onAbort, { once: true });
+      setTimeout(() => ac.abort(), 10);
+    });
+  }, async () => {
+    await assert.rejects(
+      requestAiCompletionStream(COMPAT_CONFIG, MESSAGES, { signal: ac.signal, timeoutMs: 5000 }),
+      (err) => err?.name === "AbortError" && err?.userAborted === true,
+    );
+  });
 });

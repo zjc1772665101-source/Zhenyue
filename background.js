@@ -13,9 +13,6 @@
 import {
   pickChineseTrack,
   parseSubtitleJson,
-  secondsToTimestamp,
-  parseTimeToSeconds,
-  snapToNearestSegment,
 } from "./lib/subtitle.js";
 import { encWbi, getMixinKey, extractWbiKey } from "./lib/wbi.js";
 import { buildNoteContext, segmentsToText } from "./lib/note-context.js";
@@ -26,12 +23,19 @@ import {
 } from "./lib/typography.js";
 import {
   normalizeProviderConfig,
+  resolveTaskConfig,
   migrateLegacySettings,
   requestAiCompletion,
   requestAiCompletionStream,
   requestModelList,
   parseLooseJson,
 } from "./lib/ai.js";
+import {
+  compactTranscriptForOverview,
+  validChapterCount,
+  minChaptersForSegments,
+  normalizeOverviewData,
+} from "./lib/overview.js";
 import { transcribeGroqAudio, testGroqApiKey, FREE_TIER_SAFE_UPLOAD_BYTES, formatBytes } from "./lib/asr.js";
 
 const DEBUG = false;
@@ -890,7 +894,33 @@ export async function renderPrompt(fileName, variables = {}) {
 
 export const renderPromptTemplate = renderPrompt;
 
-const TRANSLATE_BATCH_SIZE = 3;
+const TRANSLATE_BATCH_MAX_ITEMS = 20;
+const TRANSLATE_BATCH_MAX_CHARS = 1200;
+const TRANSLATE_CONCURRENCY = 3;
+
+export function splitTranslationBatches(
+  idSegments,
+  { maxItems = TRANSLATE_BATCH_MAX_ITEMS, maxChars = TRANSLATE_BATCH_MAX_CHARS } = {},
+) {
+  const batches = [];
+  let current = [];
+  let currentChars = 0;
+  for (const seg of idSegments) {
+    const segChars = String(seg?.content ?? "").length;
+    if (
+      current.length > 0 &&
+      (current.length >= maxItems || currentChars + segChars > maxChars)
+    ) {
+      batches.push(current);
+      current = [];
+      currentChars = 0;
+    }
+    current.push(seg);
+    currentChars += segChars;
+  }
+  if (current.length > 0) batches.push(current);
+  return batches;
+}
 
 function translationKey(bvid, cid, lan, lang) {
   return `translation:${bvid}:${cid}:${String(lan || "")}:${lang}`;
@@ -923,7 +953,7 @@ async function handleTranslate({ bvid, cid, page = 1, token = 0, viewToken = 0, 
   }
 
   const settings = await getSettings();
-  const config = normalizeProviderConfig(settings);
+  const config = resolveTaskConfig(normalizeProviderConfig(settings), "translate");
   if (!config.apiKey || !config.baseUrl || !config.model) {
     throw new Error("请先在设置中配置好 AI 接口");
   }
@@ -933,7 +963,7 @@ async function handleTranslate({ bvid, cid, page = 1, token = 0, viewToken = 0, 
     id: String(index),
     content: segment.content,
   }));
-  const totalBatches = Math.ceil(idSegments.length / TRANSLATE_BATCH_SIZE);
+  const batches = splitTranslationBatches(idSegments);
 
   broadcastTranslationProgress({
     bvid,
@@ -946,40 +976,56 @@ async function handleTranslate({ bvid, cid, page = 1, token = 0, viewToken = 0, 
     status: "translating",
   });
 
-  for (let batchIndex = 0; batchIndex < totalBatches; batchIndex += 1) {
-    const batch = idSegments.slice(
-      batchIndex * TRANSLATE_BATCH_SIZE,
-      (batchIndex + 1) * TRANSLATE_BATCH_SIZE,
-    );
-    const prompt = await renderPrompt("translation.md", {
-      target_language: lang,
-      segments_json: JSON.stringify(batch),
-    });
-    const content = await requestAiCompletion(
-      config,
-      [{ role: "user", content: prompt }],
-      { json: true },
-    );
-    const parsed = parseLooseJson(content);
-    const items = Array.isArray(parsed?.translations) ? parsed.translations : [];
-    const byId = new Map(
-      items.map((item) => [String(item.id), String(item.text ?? "").trim()]),
-    );
-    for (const segment of batch) {
-      texts[Number(segment.id)] = byId.get(segment.id) ?? "";
-    }
+  let nextBatchIdx = 0;
+  let completedSegments = 0;
+  let firstError = null;
 
-    broadcastTranslationProgress({
-      bvid,
-      cid,
-      page,
-      token,
-      viewToken,
-      done: Math.min(segments.length, (batchIndex + 1) * TRANSLATE_BATCH_SIZE),
-      total: segments.length,
-      status: "translating",
-    });
-  }
+  const worker = async () => {
+    while (!firstError) {
+      const idx = nextBatchIdx;
+      nextBatchIdx += 1;
+      if (idx >= batches.length) return;
+      const batch = batches[idx];
+      try {
+        const prompt = await renderPrompt("translation.md", {
+          target_language: lang,
+          segments_json: JSON.stringify(batch),
+        });
+        const content = await requestAiCompletion(
+          config,
+          [{ role: "user", content: prompt }],
+          { json: true },
+        );
+        const parsed = parseLooseJson(content);
+        const items = Array.isArray(parsed?.translations) ? parsed.translations : [];
+        const byId = new Map(
+          items.map((item) => [String(item.id), String(item.text ?? "").trim()]),
+        );
+        for (const segment of batch) {
+          texts[Number(segment.id)] = byId.get(segment.id) ?? "";
+        }
+
+        completedSegments = Math.min(segments.length, completedSegments + batch.length);
+        broadcastTranslationProgress({
+          bvid,
+          cid,
+          page,
+          token,
+          viewToken,
+          done: completedSegments,
+          total: segments.length,
+          status: "translating",
+        });
+      } catch (err) {
+        if (!firstError) firstError = err;
+        return;
+      }
+    }
+  };
+
+  const workerCount = Math.min(TRANSLATE_CONCURRENCY, batches.length);
+  await Promise.all(Array.from({ length: workerCount }, () => worker()));
+  if (firstError) throw firstError;
 
   await store.set(key, { texts, fetchedAt: Date.now() });
   broadcastTranslationProgress({
@@ -1011,14 +1057,12 @@ async function handleGenerateOverview({ bvid, cid, lan, segments, force = false 
   }
 
   const settings = await getSettings();
-  const config = normalizeProviderConfig(settings);
+  const config = resolveTaskConfig(normalizeProviderConfig(settings), "overview");
   if (!config.apiKey || !config.baseUrl || !config.model) {
     throw new Error("请先在设置中配置好 AI 接口");
   }
 
-  const transcript = segments
-    .map((segment) => `[${secondsToTimestamp(segment.from)}] ${segment.content}`)
-    .join("\n");
+  const transcript = compactTranscriptForOverview(segments);
   const prompt = await renderPrompt("analysis.md", { transcript });
   let content = await requestAiCompletion(
     config,
@@ -1027,16 +1071,8 @@ async function handleGenerateOverview({ bvid, cid, lan, segments, force = false 
   );
   let parsed = parseLooseJson(content);
 
-  const validChapterCount = (value) =>
-    Array.isArray(value?.chapters)
-      ? value.chapters.filter(
-          (chapter) =>
-            String(chapter?.title ?? "").trim() &&
-            parseTimeToSeconds(chapter?.time) !== null,
-        ).length
-      : 0;
-
-  if (validChapterCount(parsed) < 4) {
+  const minChapters = minChaptersForSegments(segments);
+  if (validChapterCount(parsed) < minChapters) {
     try {
       content = await requestAiCompletion(
         config,
@@ -1046,7 +1082,7 @@ async function handleGenerateOverview({ bvid, cid, lan, segments, force = false 
           {
             role: "user",
             content:
-              "刚才的章节太少。请重新输出完整 JSON：章节至少 6 段、从头到尾覆盖全片，time 用数字秒数或 mm:ss，对应该段第一条字幕的真实起始时间。",
+              `刚才的章节太少。请重新输出完整 JSON：章节至少 ${Math.max(4, minChapters + 2)} 段、从头到尾覆盖全片，time 用数字秒数或 mm:ss，对应该段第一条字幕的真实起始时间。`,
           },
         ],
         { json: true },
@@ -1056,46 +1092,8 @@ async function handleGenerateOverview({ bvid, cid, lan, segments, force = false 
       // 容错：使用第一次生成的结果
     }
   }
-  const keyPoints = Array.isArray(parsed?.key_points)
-    ? parsed.key_points
-    : Array.isArray(parsed?.keyPoints)
-      ? parsed.keyPoints
-      : [];
-  const keyQuotes = Array.isArray(parsed?.key_quotes)
-    ? parsed.key_quotes
-        .map((quote) => {
-          const text = String(quote?.text ?? "").trim();
-          if (!text) return null;
-          const seconds = parseTimeToSeconds(quote?.time);
-          return {
-            text,
-            time: seconds === null ? 0 : snapToNearestSegment(seconds, segments),
-          };
-        })
-        .filter(Boolean)
-    : [];
 
-  const chapters = (Array.isArray(parsed?.chapters) ? parsed.chapters : [])
-    .map((chapter) => {
-      const seconds = parseTimeToSeconds(chapter?.time);
-      if (seconds === null) return null;
-      return {
-        title: String(chapter?.title ?? "").trim(),
-        time: snapToNearestSegment(seconds, segments),
-      };
-    })
-    .filter((chapter) => chapter && chapter.title)
-    .sort((a, b) => a.time - b.time)
-    .filter(
-      (chapter, index, list) => index === 0 || list[index - 1].time !== chapter.time,
-    );
-
-  const overview = {
-    summary: String(parsed?.summary ?? "").trim(),
-    chapters,
-    keyPoints: keyPoints.map((point) => String(point).trim()).filter(Boolean),
-    keyQuotes,
-  };
+  const overview = normalizeOverviewData(parsed, segments);
   await store.set(key, { ...overview, fetchedAt: Date.now() });
   return { ...overview, cached: false };
 }
@@ -1110,7 +1108,7 @@ async function handleExplainSelection({ text, context }) {
   });
 
   const settings = await getSettings();
-  const config = normalizeProviderConfig(settings);
+  const config = resolveTaskConfig(normalizeProviderConfig(settings), "explain");
   if (!config.apiKey || !config.baseUrl || !config.model) {
     throw new Error("请先在设置中配置好 AI 服务商与 API Key");
   }
@@ -1132,7 +1130,7 @@ async function handlePolishText({ draft, text }) {
   });
 
   const settings = await getSettings();
-  const config = normalizeProviderConfig(settings);
+  const config = resolveTaskConfig(normalizeProviderConfig(settings), "polish");
   if (!config.apiKey || !config.baseUrl || !config.model) {
     throw new Error("请先在设置中配置好 AI 服务商与 API Key");
   }
