@@ -153,6 +153,7 @@ assert(TRANSFERABLE_SETTING_KEYS.includes("navDefaultTab"), "设置备份包含�
 assert(TRANSFERABLE_SETTING_KEYS.includes("navRememberLastTab"), "设置备份包含记住上次页签开关");
 assert(TRANSFERABLE_SETTING_KEYS.includes("dragDockMagnet"), "设置备份包含拖拽磁吸开关");
 assert(TRANSFERABLE_SETTING_KEYS.includes("miniScrollBehavior"), "设置备份包含最小化胶囊滚动方式");
+assert(TRANSFERABLE_SETTING_KEYS.includes("belowMinimizeTarget"), "设置备份包含视频下方最小化位置策略");
 assert(TRANSFERABLE_SETTING_KEYS.includes("cardFoldPolicy"), "设置备份包含自由模式打开策略");
 assert(TRANSFERABLE_SETTING_KEYS.includes("belowFoldPolicy"), "设置备份包含下方模式打开策略");
 
@@ -389,7 +390,7 @@ assert(backgroundJs.includes('cache: "no-store"'), "B站 fetchJson 禁用缓存"
 const manifestJson = JSON.parse(readFileSync(join(rootDir, "manifest.json"), "utf8"));
 const packageJson = JSON.parse(readFileSync(join(rootDir, "package.json"), "utf8"));
 assert(manifestJson.version === packageJson.version, "manifest 与 package 版本号保持一致");
-assert(manifestJson.version === "0.9.10" && manifestJson.name.startsWith("帧页"), "独立产品身份与版本为帧页 0.9.10");
+assert(manifestJson.version === "0.9.11" && manifestJson.name.startsWith("帧页"), "独立产品身份与版本为帧页 0.9.11");
 
 const sidepanelJs = readFileSync(join(rootDir, "sidepanel.js"), "utf8");
 assert(sidepanelJs.includes('applyNavigationLayout'), "侧栏实现页签显隐与重排");

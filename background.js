@@ -84,6 +84,7 @@ const DEFAULT_SETTINGS = {
   autoMinimizeOnOutsideClick: true,
   miniCapsuleStyle: "compact",
   miniScrollBehavior: "fixed",
+  belowMinimizeTarget: "slot",
   dragDockMagnet: true,
   cardFoldPolicy: "remember",
   belowFoldPolicy: "remember",
@@ -309,6 +310,9 @@ function mergeSettings(target, source) {
     miniScrollBehavior: source.miniScrollBehavior === "page" || source.miniScrollBehavior === "fixed"
       ? source.miniScrollBehavior
       : target.miniScrollBehavior,
+    belowMinimizeTarget: source.belowMinimizeTarget === "remember" || source.belowMinimizeTarget === "slot"
+      ? source.belowMinimizeTarget
+      : target.belowMinimizeTarget,
     dragDockMagnet: typeof source.dragDockMagnet === "boolean"
       ? source.dragDockMagnet
       : target.dragDockMagnet,

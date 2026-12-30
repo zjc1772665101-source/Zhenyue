@@ -6,7 +6,7 @@
 
 > 说明：油猴脚本与 Chrome 扩展内部名称保持为「帧页 · 视频阅读台」（命名空间 `local.zhenye.video-reader`），以确保既有用户直接覆盖升级时不丢失本地数据与设置。
 
-## 核心特性（v0.9.10）
+## 核心特性（v0.9.11）
 
 ### 1. 纸感与 ArcMD 空间美学
 - **2D 自由多点调色盘与预设色板**：内置 4 页精选色板（默认低饱和「复古」色系），支持 1–3 色自定义自由渐变、波浪浓淡条与 128×128 真像素颗粒旋钮。
@@ -34,7 +34,7 @@
 1. **油猴版（推荐）**：下载 `zhenye.user.js`，在 Tampermonkey（建议 5.3+）的「管理面板 → 实用工具 → 从文件导入」中选择文件并确认安装。
    - 若 Chrome 未执行脚本，请在 Tampermonkey 扩展详情开启「允许用户脚本」或浏览器开发者模式。
    - 升级时直接覆盖导入即可保留全部设置、笔记与缓存，无需卸载旧版本。
-2. **Chrome / Edge 扩展版**：下载 `zhenye-v0.9.10.zip` 并解压，在浏览器扩展管理页开启「开发者模式」→「加载已解压的扩展程序」，选择包含 `manifest.json` 的目录。
+2. **Chrome / Edge 扩展版**：下载 `zhenye-v0.9.11.zip` 并解压，在浏览器扩展管理页开启「开发者模式」→「加载已解压的扩展程序」，选择包含 `manifest.json` 的目录。
 
 > 隐私与安全：项目无自有后端、无遥测统计、不读取或导出 B 站 Cookie，AI/ASR 请求仅发往你自行配置的接口地址。详见 [PRIVACY.md](PRIVACY.md) 与 [SECURITY.md](SECURITY.md)。
 
@@ -48,7 +48,7 @@ npm run test:userscript  # 油猴适配与 AI 通信测试
 node --test tests/*.test.js
 
 npm run userscript       # 构建 dist/zhenye.user.js
-npm run package          # 打包 dist/zhenye-v0.9.10.zip（基于 git ls-files）
+npm run package          # 打包 dist/zhenye-v0.9.11.zip（基于 git ls-files）
 ```
 
 ## 开源协议与致谢

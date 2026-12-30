@@ -151,6 +151,7 @@ const state = {
     autoMinimizeOnOutsideClick: true,
     miniCapsuleStyle: "compact",
     miniScrollBehavior: "fixed",
+    belowMinimizeTarget: "slot",
     dragDockMagnet: true,
     cardFoldPolicy: "remember",
     belowFoldPolicy: "remember",
@@ -2874,6 +2875,13 @@ function syncMiniScrollBehaviorControls(mode) {
   });
 }
 
+function syncBelowMinimizeTargetControls(mode) {
+  const normalized = mode === "remember" ? "remember" : "slot";
+  document.querySelectorAll("[data-below-minimize-target]").forEach((btn) => {
+    btn.setAttribute("aria-pressed", String(btn.dataset.belowMinimizeTarget === normalized));
+  });
+}
+
 function normalizeHeaderLayoutMode(mode) {
   const value = String(mode || "").trim().toLowerCase();
   return ["standard", "compact", "ultra", "zen"].includes(value) ? value : "compact";
@@ -2891,6 +2899,7 @@ const WORKSPACE_PRESETS = {
     belowHeaderLayoutMode: "zen",
     miniCapsuleStyle: "compact",
     miniScrollBehavior: "fixed",
+    belowMinimizeTarget: "slot",
     belowMiniAnchor: "toolbar-after",
     autoMinimizeOnOutsideClick: true,
     dragDockMagnet: true,
@@ -2910,6 +2919,7 @@ const WORKSPACE_PRESETS = {
     belowHeaderLayoutMode: "compact",
     miniCapsuleStyle: "full",
     miniScrollBehavior: "fixed",
+    belowMinimizeTarget: "slot",
     autoMinimizeOnOutsideClick: false,
     dragDockMagnet: false,
     cardFoldPolicy: "remember",
@@ -4042,6 +4052,7 @@ async function loadSettings() {
     }
     syncMiniCapsuleStyleControls(state.settings.miniCapsuleStyle);
     syncMiniScrollBehaviorControls(state.settings.miniScrollBehavior);
+    syncBelowMinimizeTargetControls(state.settings.belowMinimizeTarget);
     syncWorkspacePresetButtons();
     applyOverviewDensity(state.settings.overviewDensity || "compact");
     updateChatWebSearchButton();
@@ -4556,6 +4567,7 @@ async function saveSettings() {
     autoMinimizeOnOutsideClick: autoMinimizeQuickCheckbox ? autoMinimizeQuickCheckbox.checked : state.settings.autoMinimizeOnOutsideClick !== false,
     miniCapsuleStyle: state.settings.miniCapsuleStyle === "full" ? "full" : "compact",
     miniScrollBehavior: state.settings.miniScrollBehavior === "page" ? "page" : "fixed",
+    belowMinimizeTarget: state.settings.belowMinimizeTarget === "remember" ? "remember" : "slot",
     dragDockMagnet: dragDockMagnetQuickCheckbox ? dragDockMagnetQuickCheckbox.checked : state.settings.dragDockMagnet !== false,
     cardFoldPolicy: cardFoldPolicySelect ? normalizeFoldPolicy(cardFoldPolicySelect.value) : normalizeFoldPolicy(state.settings.cardFoldPolicy),
     belowFoldPolicy: belowFoldPolicySelect ? normalizeFoldPolicy(belowFoldPolicySelect.value) : normalizeFoldPolicy(state.settings.belowFoldPolicy),
@@ -4590,6 +4602,7 @@ async function saveSettings() {
     }
     syncMiniCapsuleStyleControls(state.settings.miniCapsuleStyle);
     syncMiniScrollBehaviorControls(state.settings.miniScrollBehavior);
+    syncBelowMinimizeTargetControls(state.settings.belowMinimizeTarget);
     syncWorkspacePresetButtons();
     applyOverviewDensity(state.settings.overviewDensity);
     updateChatWebSearchButton();
@@ -5300,6 +5313,7 @@ document.querySelectorAll("[data-workspace-preset]").forEach((btn) => {
     if (belowMiniAnchorSelect) belowMiniAnchorSelect.value = state.settings.belowMiniAnchor || "toolbar-after";
     syncMiniCapsuleStyleControls(state.settings.miniCapsuleStyle);
     syncMiniScrollBehaviorControls(state.settings.miniScrollBehavior);
+    syncBelowMinimizeTargetControls(state.settings.belowMinimizeTarget);
     renderNavigationEditor(state.settings);
     applyNavigationLayout(state.settings);
     syncHeaderLayoutChrome();
@@ -5566,6 +5580,21 @@ document.querySelectorAll("[data-mini-scroll-choice]").forEach((btn) => {
       const res = await send("setSettings", { settings: { miniScrollBehavior: next } });
       if (res?.settings) state.settings = res.settings;
       showToast(next === "page" ? "最小化胶囊将随页面滚动" : "最小化胶囊已固定在屏幕");
+    } catch (err) {
+      showToast(`保存失败：${err.message}`, "error");
+    }
+  });
+});
+
+document.querySelectorAll("[data-below-minimize-target]").forEach((btn) => {
+  btn.addEventListener("click", async () => {
+    const next = btn.dataset.belowMinimizeTarget === "remember" ? "remember" : "slot";
+    state.settings.belowMinimizeTarget = next;
+    syncBelowMinimizeTargetControls(next);
+    try {
+      const res = await send("setSettings", { settings: { belowMinimizeTarget: next } });
+      if (res?.settings) state.settings = res.settings;
+      showToast(next === "slot" ? "视频下方最小化将回到三连栏推荐位" : "视频下方最小化将保留上次自由位置");
     } catch (err) {
       showToast(`保存失败：${err.message}`, "error");
     }

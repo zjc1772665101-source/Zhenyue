@@ -408,6 +408,7 @@ function start() {
     autoMinimizeOnOutsideClick = settings?.autoMinimizeOnOutsideClick !== false;
     companion.setMiniStyle(settings?.miniCapsuleStyle === "full" ? "full" : "compact");
     companion.setMiniScrollBehavior(settings?.miniScrollBehavior === "page" ? "page" : "fixed");
+    companion.setBelowMinimizeTarget(settings?.belowMinimizeTarget === "remember" ? "remember" : "slot");
     companion.setDragDockMagnet(settings?.dragDockMagnet !== false);
     companion.setFoldPolicies({
       card: settings?.cardFoldPolicy,

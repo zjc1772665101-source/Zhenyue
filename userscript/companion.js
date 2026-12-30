@@ -2,6 +2,7 @@ import {
   freeZones,
   chooseCard,
   fitCard,
+  overlaps,
   unionRects,
   isPlayerFullscreenLike,
   isInBelowMagnetZone,
@@ -64,7 +65,9 @@ export function makeCompanion({ host, root, shell, app, resize, resizeLeft, geom
     return null;
   };
   let miniDock = parseMiniDock(previous?.miniDock);
+  let lastFreeMiniDock = parseMiniDock(previous?.lastFreeMiniDock) || (miniDock?.mode === "free" ? { ...miniDock } : null);
   let miniScrollBehavior = "fixed";
+  let belowMinimizeTarget = "slot";
   let cardOpenPos = parsePos(previous?.cardOpenPos);
   let preference = previous.preference === "below" ? "below" : "auto";
   let lastFoldedByMode = {
@@ -313,6 +316,64 @@ export function makeCompanion({ host, root, shell, app, resize, resizeLeft, geom
     return { tb, tbLeft, tbRight, p };
   }
 
+  // 确定性三连栏中间推荐空位（绝不被老版本遗留 belowMiniAnchor="custom" 脏偏移劫持）
+  function computeToolbarSlotDocBox() {
+    const vw = doc.documentElement.clientWidth || win.innerWidth;
+    const w = miniStyle === "compact" ? 60 : 296;
+    const h = miniStyle === "compact" ? 38 : 48;
+    const { tb, tbLeft, tbRight, p } = getBelowAnchorRefs();
+    if (!tb && !p) return null;
+    let vx;
+    let vy;
+    if (tb) {
+      const slot = computeToolbarRecommendSlot(tb, tbLeft, tbRight, w, h);
+      if (slot) {
+        vx = slot.x;
+        vy = slot.y;
+      } else {
+        vx = tb.right - w - 8;
+        vy = tb.top + (tb.height - h) / 2;
+      }
+    } else {
+      vx = p.left + (p.width - w) / 2;
+      vy = p.bottom + 10;
+    }
+    const origin = getDocOrigin();
+    const docW = Math.max(doc.documentElement.scrollWidth || 0, doc.documentElement.clientWidth || vw);
+    const x = Math.round(Math.min(Math.max(8, vx - origin.left), Math.max(8, docW - w - 8)));
+    const y = Math.round(Math.max(8, vy - origin.top));
+    return { x, y, w, h, vx, vy, zone: "below-anchor", miniPos: "page" };
+  }
+
+  // 自由最小化胶囊严格避开视频播放器与弹幕栏，支持四围安全区随便摆。
+  function avoidPlayerForMini(vx, vy, w, h, { snap = false } = {}) {
+    const vw = doc.documentElement.clientWidth || win.innerWidth;
+    const vh = doc.documentElement.clientHeight || win.innerHeight;
+    const p = getRect();
+    if (!p) {
+      return {
+        x: Math.round(Math.min(Math.max(8, vx), Math.max(8, vw - w - 8))),
+        y: Math.round(Math.min(Math.max(8, vy), Math.max(8, vh - h - 8))),
+        w,
+        h,
+      };
+    }
+    const safe = chooseCard(
+      freeZones(vw, vh, p),
+      { w, h, x: vx, y: vy },
+      { manual: true, folded: true, compactMini: miniStyle === "compact", snap },
+    );
+    if (safe) {
+      return { x: Math.round(safe.x), y: Math.round(safe.y), w: Math.round(safe.w), h: Math.round(safe.h) };
+    }
+    return {
+      x: Math.round(Math.min(Math.max(8, vx), Math.max(8, vw - w - 8))),
+      y: Math.round(Math.min(Math.max(8, vy), Math.max(8, vh - h - 8))),
+      w,
+      h,
+    };
+  }
+
   function computeBelowFoldedBox() {
     const vw = doc.documentElement.clientWidth || win.innerWidth;
     const w = miniStyle === "compact" ? 60 : 296;
@@ -535,7 +596,7 @@ export function makeCompanion({ host, root, shell, app, resize, resizeLeft, geom
       const w = miniStyle === "compact" ? 60 : 296;
       const h = miniStyle === "compact" ? 38 : 48;
       if (miniDock?.mode === "slot") {
-        const slotBox = computeBelowFoldedBox();
+        const slotBox = computeToolbarSlotDocBox();
         if (slotBox) return slotBox;
         return {
           x: Math.max(18, vw - 18 - w),
@@ -557,9 +618,24 @@ export function makeCompanion({ host, root, shell, app, resize, resizeLeft, geom
             docY = Math.round(miniDock.y - origin.top);
             miniDock = { mode: "free", x: docX, y: docY, space: "page" };
           }
+          const clampedDocX = Math.round(Math.min(Math.max(8, docX), Math.max(8, docW - w - 8)));
+          const clampedDocY = Math.round(Math.max(8, docY));
+          const vx = clampedDocX + origin.left;
+          const vy = clampedDocY + origin.top;
+          if (p && overlaps({ x: vx, y: vy, w, h }, p)) {
+            const safe = avoidPlayerForMini(vx, vy, w, h, { snap });
+            return {
+              x: Math.round(Math.min(Math.max(8, safe.x - origin.left), Math.max(8, docW - w - 8))),
+              y: Math.round(Math.max(8, safe.y - origin.top)),
+              w,
+              h,
+              zone: "mini-page",
+              miniPos: "page",
+            };
+          }
           return {
-            x: Math.round(Math.min(Math.max(8, docX), Math.max(8, docW - w - 8))),
-            y: Math.round(Math.max(8, docY)),
+            x: clampedDocX,
+            y: clampedDocY,
             w,
             h,
             zone: "mini-page",
@@ -573,9 +649,10 @@ export function makeCompanion({ host, root, shell, app, resize, resizeLeft, geom
           vy = Math.round(miniDock.y + origin.top);
           miniDock = { mode: "free", x: vx, y: vy, space: "viewport" };
         }
+        const safe = avoidPlayerForMini(vx, vy, w, h, { snap });
         return {
-          x: Math.round(Math.min(Math.max(8, vx), Math.max(8, vw - w - 8))),
-          y: Math.round(Math.min(Math.max(8, vy), Math.max(8, vh - h - 8))),
+          x: safe.x,
+          y: safe.y,
           w,
           h,
           zone: "mini-fixed",
@@ -583,7 +660,7 @@ export function makeCompanion({ host, root, shell, app, resize, resizeLeft, geom
         };
       }
       if (preference === "below") {
-        const belowBox = computeBelowFoldedBox();
+        const belowBox = belowMiniAnchor === "custom" ? computeBelowFoldedBox() : computeToolbarSlotDocBox();
         if (belowBox) return belowBox;
       }
       if (!p) {
@@ -692,6 +769,7 @@ export function makeCompanion({ host, root, shell, app, resize, resizeLeft, geom
       preference,
       lastFoldedByMode: { ...lastFoldedByMode },
       miniDock: miniDock ? { ...miniDock } : null,
+      lastFreeMiniDock: lastFreeMiniDock ? { ...lastFreeMiniDock } : null,
       cardOpenPos: cardOpenPos ? { ...cardOpenPos } : null,
     });
   }
@@ -758,6 +836,7 @@ export function makeCompanion({ host, root, shell, app, resize, resizeLeft, geom
       manual = state.manual;
       preference = state.pref;
       miniDock = state.miniDockSnap ? { ...state.miniDockSnap } : null;
+      lastFreeMiniDock = state.lastFreeMiniDockSnap ? { ...state.lastFreeMiniDockSnap } : null;
       cardOpenPos = state.cardOpenPos ? { ...state.cardOpenPos } : null;
     }
   }
@@ -787,6 +866,7 @@ export function makeCompanion({ host, root, shell, app, resize, resizeLeft, geom
       manual,
       pref: preference,
       miniDockSnap: miniDock ? { ...miniDock } : null,
+      lastFreeMiniDockSnap: lastFreeMiniDock ? { ...lastFreeMiniDock } : null,
       cardOpenPos: cardOpenPos ? { ...cardOpenPos } : null,
       startedInSlot: miniDock?.mode === "slot" || (miniDock === null && preference === "below"),
       inToolbarSlot: false,
@@ -874,8 +954,9 @@ function snapWidthDetent(rawW, bypass = false) {
         g.inToolbarSlot = false;
         hideMagnetHint();
         delete shell.dataset.magnetBelow;
-        g.freeMiniViewport = { x: rawX, y: rawY };
-        present({ x: Math.round(rawX), y: Math.round(rawY), w, h, zone: "mini-fixed", miniPos: "fixed" });
+        const safe = avoidPlayerForMini(rawX, rawY, w, h, { snap: false });
+        g.freeMiniViewport = { x: safe.x, y: safe.y };
+        present({ x: safe.x, y: safe.y, w, h, zone: "mini-fixed", miniPos: "fixed" });
         return;
       }
 
@@ -1025,6 +1106,11 @@ function snapWidthDetent(rawW, bypass = false) {
           hideMagnetHint();
           delete shell.dataset.magnetBelow;
           miniDock = { mode: "slot" };
+          if (belowMiniAnchor === "custom") {
+            belowMiniAnchor = "toolbar-after";
+            belowMiniOffset = { x: 0, y: 0 };
+            onBelowMiniCustomOffset?.({ anchor: "toolbar-after", offset: { x: 0, y: 0 } });
+          }
           if (dragDockMagnet) preference = "below";
           manual = false;
           sync(true);
@@ -1032,16 +1118,11 @@ function snapWidthDetent(rawW, bypass = false) {
           return;
         }
         if (g.freeMiniViewport) {
-          const vw = doc.documentElement.clientWidth || win.innerWidth;
-          const vh = doc.documentElement.clientHeight || win.innerHeight;
           const w = miniStyle === "compact" ? 60 : 296;
           const h = miniStyle === "compact" ? 38 : 48;
-          let fx = g.freeMiniViewport.x;
-          let fy = g.freeMiniViewport.y;
-          if (fx < 16) fx = 10;
-          else if (vw - fx - w < 16) fx = Math.max(10, vw - w - 10);
-          if (fy < 16) fy = 10;
-          else if (vh - fy - h < 16) fy = Math.max(10, vh - h - 10);
+          const safe = avoidPlayerForMini(g.freeMiniViewport.x, g.freeMiniViewport.y, w, h, { snap: true });
+          const fx = safe.x;
+          const fy = safe.y;
           if (g.startedInSlot && dragDockMagnet) preference = "auto";
           if (miniScrollBehavior === "page") {
             const origin = getDocOrigin();
@@ -1059,6 +1140,7 @@ function snapWidthDetent(rawW, bypass = false) {
               space: "viewport",
             };
           }
+          lastFreeMiniDock = { ...miniDock };
           manual = false;
           sync(true);
           recordFoldedState();
@@ -1070,6 +1152,7 @@ function snapWidthDetent(rawW, bypass = false) {
         delete shell.dataset.magnetBelow;
         preference = "below";
         manual = false;
+        if (belowMinimizeTarget === "slot") miniDock = { mode: "slot" };
         if (!folded) applyPolicyOnModeSwitch("below");
         sync(true);
         recordFoldedState();
@@ -1168,6 +1251,7 @@ function snapWidthDetent(rawW, bypass = false) {
                     space: "page",
                   }
                 : { mode: "free", x: Math.round(box.x), y: Math.round(box.y), space: "viewport" };
+              lastFreeMiniDock = { ...miniDock };
             } else {
               cardOpenPos = { x: Math.round(box.x), y: Math.round(box.y) };
             }
@@ -1188,10 +1272,20 @@ function snapWidthDetent(rawW, bypass = false) {
     });
   }
 
+  const applyMiniTargetForPreference = () => {
+    if (preference === "below") {
+      if (belowMinimizeTarget === "slot") miniDock = { mode: "slot" };
+      else if (lastFreeMiniDock) miniDock = { ...lastFreeMiniDock };
+    } else if (miniDock?.mode === "slot") {
+      miniDock = lastFreeMiniDock ? { ...lastFreeMiniDock } : null;
+    }
+  };
+
   const toggleLayoutMode = () => {
     preference = preference === "below" ? "auto" : "below";
     manual = false;
     applyPolicyOnModeSwitch(modeKeyForPref(preference));
+    applyMiniTargetForPreference();
     sync(true);
     recordFoldedState();
     if (placement === "below" && !folded) anchor?.scrollIntoView({ block: "nearest", behavior: "instant" });
@@ -1201,6 +1295,7 @@ function snapWidthDetent(rawW, bypass = false) {
     const target = Boolean(next);
     if (target === folded) return;
     folded = target;
+    if (folded) applyMiniTargetForPreference();
     sync(animate);
     recordFoldedState();
     if (folded) onFolded?.();
@@ -1258,8 +1353,13 @@ function snapWidthDetent(rawW, bypass = false) {
         };
         save();
       }
+      lastFreeMiniDock = { ...miniDock };
     }
     if (visible && folded) sync(false);
+  };
+
+  const setBelowMinimizeTarget = (next) => {
+    belowMinimizeTarget = next === "remember" ? "remember" : "slot";
   };
 
   const boundHandles = new WeakSet();
@@ -1403,6 +1503,7 @@ function snapWidthDetent(rawW, bypass = false) {
     isDragging: () => Boolean(interaction) || Date.now() - lastInteractionEndAt < 220,
     setMiniStyle,
     setMiniScrollBehavior,
+    setBelowMinimizeTarget,
     setBelowMiniConfig,
     setDragDockMagnet,
     setFoldPolicies,
