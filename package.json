@@ -1,6 +1,6 @@
 {
   "name": "zhenye-reader",
-  "version": "0.9.11",
+  "version": "0.9.12",
   "description": "帧页 · 视频阅读台",
   "type": "module",
   "scripts": {

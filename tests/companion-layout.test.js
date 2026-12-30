@@ -106,16 +106,16 @@ test("computeToolbarRecommendSlot centers capsule between left and right toolbar
   const tbLeft = { left: 40, top: 641, right: 410, bottom: 669, width: 370, height: 28 };
   const tbRight = { left: 730, top: 639, right: 920, bottom: 671, width: 190, height: 32 };
   const slot = computeToolbarRecommendSlot(tb, tbLeft, tbRight, 60, 38);
-  // gap: [420, 720] width=300 => center x = 420 + (300 - 60) / 2 = 540
-  assert.equal(slot.x, 540);
+  // gapRight = 730 - 14 = 716 => slot.x = 716 - 60 = 656（紧挨右侧工具群左侧 14px）
+  assert.equal(slot.x, 656);
   assert.equal(slot.y, 636);
   assert.equal(slot.gapLeft, 420);
-  assert.equal(slot.gapRight, 720);
+  assert.equal(slot.gapRight, 716);
 
-  assert.equal(isInToolbarSlotMagnet({ x: 570, y: 655 }, slot), true);
+  assert.equal(isInToolbarSlotMagnet({ x: 686, y: 655 }, slot), true);
   assert.equal(isInToolbarSlotMagnet({ x: 430, y: 655 }, slot), true);
   // 简介深处或右侧栏不误触发三连栏局部磁吸
-  assert.equal(isInToolbarSlotMagnet({ x: 570, y: 780 }, slot), false);
+  assert.equal(isInToolbarSlotMagnet({ x: 686, y: 780 }, slot), false);
   assert.equal(isInToolbarSlotMagnet({ x: 1120, y: 655 }, slot), false);
   assert.equal(isInToolbarSlotMagnet(null, slot), false);
   assert.equal(computeToolbarRecommendSlot(null, tbLeft, tbRight, 60, 38), null);

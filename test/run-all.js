@@ -390,7 +390,7 @@ assert(backgroundJs.includes('cache: "no-store"'), "B站 fetchJson 禁用缓存"
 const manifestJson = JSON.parse(readFileSync(join(rootDir, "manifest.json"), "utf8"));
 const packageJson = JSON.parse(readFileSync(join(rootDir, "package.json"), "utf8"));
 assert(manifestJson.version === packageJson.version, "manifest 与 package 版本号保持一致");
-assert(manifestJson.version === "0.9.11" && manifestJson.name.startsWith("帧页"), "独立产品身份与版本为帧页 0.9.11");
+assert(manifestJson.version === "0.9.12" && manifestJson.name.startsWith("帧页"), "独立产品身份与版本为帧页 0.9.12");
 
 const sidepanelJs = readFileSync(join(rootDir, "sidepanel.js"), "utf8");
 assert(sidepanelJs.includes('applyNavigationLayout'), "侧栏实现页签显隐与重排");
