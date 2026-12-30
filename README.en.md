@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="icons/icon128.png" width="76" alt="Zhenyue logo" />
+<img src="icons/icon256.png" width="76" alt="Zhenyue logo" />
 
 # Zhenyue · 帧阅
 
