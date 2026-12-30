@@ -83,6 +83,7 @@ const DEFAULT_SETTINGS = {
   autoOverviewOnTabSwitch: true,
   autoMinimizeOnOutsideClick: true,
   miniCapsuleStyle: "compact",
+  miniScrollBehavior: "fixed",
   dragDockMagnet: true,
   cardFoldPolicy: "remember",
   belowFoldPolicy: "remember",
@@ -305,6 +306,9 @@ function mergeSettings(target, source) {
     miniCapsuleStyle: source.miniCapsuleStyle === "full" || source.miniCapsuleStyle === "compact"
       ? source.miniCapsuleStyle
       : target.miniCapsuleStyle,
+    miniScrollBehavior: source.miniScrollBehavior === "page" || source.miniScrollBehavior === "fixed"
+      ? source.miniScrollBehavior
+      : target.miniScrollBehavior,
     dragDockMagnet: typeof source.dragDockMagnet === "boolean"
       ? source.dragDockMagnet
       : target.dragDockMagnet,

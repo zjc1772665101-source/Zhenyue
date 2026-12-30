@@ -407,6 +407,7 @@ function start() {
   const applyShellBehaviorSettings = (settings) => {
     autoMinimizeOnOutsideClick = settings?.autoMinimizeOnOutsideClick !== false;
     companion.setMiniStyle(settings?.miniCapsuleStyle === "full" ? "full" : "compact");
+    companion.setMiniScrollBehavior(settings?.miniScrollBehavior === "page" ? "page" : "fixed");
     companion.setDragDockMagnet(settings?.dragDockMagnet !== false);
     companion.setFoldPolicies({
       card: settings?.cardFoldPolicy,

@@ -607,12 +607,22 @@
             </div>
           </div>
           <div class="zy-quick-seg-row">
+            <span class="zy-quick-toggle-copy">
+              <b>最小化胶囊滚动方式</b>
+              <span>自由摆放时固定在视口或随网页滚动；拖进三连栏中间空位会自动钉在三连栏</span>
+            </span>
+            <div class="zy-quick-seg" role="group" aria-label="最小化胶囊滚动方式">
+              <button type="button" data-mini-scroll-choice="fixed" aria-pressed="true">固定在屏幕</button>
+              <button type="button" data-mini-scroll-choice="page" aria-pressed="false">随页面滚动</button>
+            </div>
+          </div>
+          <div class="zy-quick-seg-row">
             <label class="zy-quick-toggle-copy" for="belowMiniAnchorSelect">
               <b>视频下方胶囊位置</b>
               <span>停靠在视频下方时固定相对位置；直接拖拽可自定义</span>
             </label>
             <select id="belowMiniAnchorSelect" class="zy-quick-select" aria-label="视频下方胶囊位置">
-              <option value="toolbar-after">三连栏旁（推荐）</option>
+              <option value="toolbar-after">三连栏中间空位（推荐）</option>
               <option value="toolbar-right">三连栏最右</option>
               <option value="player-center">视频下方居中</option>
               <option value="custom">自定义位置（拖拽）</option>

@@ -5,6 +5,8 @@ import {
   unionRects,
   isPlayerFullscreenLike,
   isInBelowMagnetZone,
+  computeToolbarRecommendSlot,
+  isInToolbarSlotMagnet,
   MIN_W,
   MIN_H,
 } from "../lib/companion-layout.js";
@@ -38,6 +40,32 @@ export function makeCompanion({ host, root, shell, app, resize, resizeLeft, geom
     x: 0,
     y: 0,
   };
+  const parsePos = (raw) => {
+    if (!raw || typeof raw !== "object") return null;
+    const x = Number(raw.x);
+    const y = Number(raw.y);
+    return Number.isFinite(x) && Number.isFinite(y) ? { x: Math.round(x), y: Math.round(y) } : null;
+  };
+  const parseMiniDock = (raw) => {
+    if (!raw || typeof raw !== "object") return null;
+    if (raw.mode === "slot") return { mode: "slot" };
+    if (raw.mode === "free") {
+      const x = Number(raw.x);
+      const y = Number(raw.y);
+      if (Number.isFinite(x) && Number.isFinite(y)) {
+        return {
+          mode: "free",
+          x: Math.round(x),
+          y: Math.round(y),
+          space: raw.space === "page" ? "page" : "viewport",
+        };
+      }
+    }
+    return null;
+  };
+  let miniDock = parseMiniDock(previous?.miniDock);
+  let miniScrollBehavior = "fixed";
+  let cardOpenPos = parsePos(previous?.cardOpenPos);
   let preference = previous.preference === "below" ? "below" : "auto";
   let lastFoldedByMode = {
     card: previous?.lastFoldedByMode?.card !== false,
@@ -93,18 +121,24 @@ export function makeCompanion({ host, root, shell, app, resize, resizeLeft, geom
     if (geomHud) geomHud.hidden = true;
   };
 
-  const showMagnetHint = (previewRect) => {
+  const showMagnetHint = (previewRect, { capsule = false, label = "" } = {}) => {
     if (!magnetHint || !previewRect) return;
     magnetHint.style.left = previewRect.x + "px";
     magnetHint.style.top = previewRect.y + "px";
     magnetHint.style.width = previewRect.w + "px";
     magnetHint.style.height = previewRect.h + "px";
+    magnetHint.classList.toggle("is-capsule", Boolean(capsule));
     magnetHint.classList.toggle("bd-host-dark-hint", app?.dataset?.theme === "dark");
+    const span = magnetHint.querySelector("span");
+    if (span) span.textContent = label || (capsule ? "松手固定到视频下方" : "松手吸附到视频下方阅读区");
     magnetHint.hidden = false;
   };
 
   const hideMagnetHint = () => {
-    if (magnetHint) magnetHint.hidden = true;
+    if (magnetHint) {
+      magnetHint.hidden = true;
+      magnetHint.classList.remove("is-capsule");
+    }
   };
 
   const modeKeyForPref = (pref = preference) => (pref === "below" ? "below" : "card");
@@ -300,14 +334,15 @@ export function makeCompanion({ host, root, shell, app, resize, resizeLeft, geom
       const maxX = tbRight && tbRight.left > tb.left + w + 20 ? tbRight.left - w - 12 : tb.right - w - 8;
       vx = maxX;
       vy = tb.top + (tb.height - h) / 2;
-    } else if (tb && tbLeft) {
-      const minX = tbLeft.right + 8;
-      const maxX = tbRight && tbRight.left > tbLeft.right + w + 16 ? tbRight.left - w - 8 : tb.right - w - 8;
-      vx = Math.min(Math.max(tbLeft.right + 16, minX), Math.max(minX, maxX));
-      vy = tbLeft.top + (tbLeft.height - h) / 2;
     } else if (tb) {
-      vx = tb.right - w - 8;
-      vy = tb.top + (tb.height - h) / 2;
+      const slot = computeToolbarRecommendSlot(tb, tbLeft, tbRight, w, h);
+      if (slot) {
+        vx = slot.x;
+        vy = slot.y;
+      } else {
+        vx = tb.right - w - 8;
+        vy = tb.top + (tb.height - h) / 2;
+      }
     } else if (p) {
       vx = p.left + (p.width - w) / 2;
       vy = p.bottom + 10;
@@ -317,7 +352,7 @@ export function makeCompanion({ host, root, shell, app, resize, resizeLeft, geom
     const docW = Math.max(doc.documentElement.scrollWidth || 0, doc.documentElement.clientWidth || vw);
     const x = Math.round(Math.min(Math.max(8, vx - origin.left), Math.max(8, docW - w - 8)));
     const y = Math.round(Math.max(8, vy - origin.top));
-    return { x, y, w, h, vx, vy, zone: "below-anchor" };
+    return { x, y, w, h, vx, vy, zone: "below-anchor", miniPos: "page" };
   }
 
   function syncMiniContext() {
@@ -344,23 +379,34 @@ export function makeCompanion({ host, root, shell, app, resize, resizeLeft, geom
     animation?.cancel();
     animation = null;
 
-    if (box?.zone === "below-anchor") {
-      // 视频下方折叠态绝不插 DOM 进 B 站 .left-container，始终挂 body 用 absolute 文档坐标刚性钉在三连栏旁。
+    if (box?.zone === "below-anchor" || box?.zone === "mini-page") {
+      // 推荐空位与「随页面滚动」自由胶囊一律挂 body 用 absolute 文档坐标，绝不插节点进 B 站 Vue DOM。
       setHostDocAbsolute();
       const realOrigin = host.getBoundingClientRect();
       const docW = Math.max(doc.documentElement.scrollWidth || 0, doc.documentElement.clientWidth || win.innerWidth);
       const finalX = Number.isFinite(box.vx)
         ? Math.round(Math.min(Math.max(8, box.vx - realOrigin.left), Math.max(8, docW - box.w - 8)))
-        : Math.round(box.x);
+        : Math.round(Math.min(Math.max(8, box.x), Math.max(8, docW - box.w - 8)));
       const finalY = Number.isFinite(box.vy)
         ? Math.round(Math.max(8, box.vy - realOrigin.top))
-        : Math.round(box.y);
+        : Math.round(Math.max(8, box.y));
       box = { ...box, x: finalX, y: finalY };
-      placement = "below";
+      placement = box.zone === "below-anchor" ? "below" : "card";
       rect = box;
-      shell.dataset.layout = "below";
+      shell.dataset.layout = placement;
+      shell.dataset.miniPos = "page";
       shell.style.left = finalX + "px";
       shell.style.top = finalY + "px";
+      shell.style.width = box.w + "px";
+      shell.style.height = box.h + "px";
+    } else if (box?.zone === "mini-fixed") {
+      setHostFloating();
+      placement = "card";
+      rect = box;
+      shell.dataset.layout = "card";
+      shell.dataset.miniPos = "fixed";
+      shell.style.left = box.x + "px";
+      shell.style.top = box.y + "px";
       shell.style.width = box.w + "px";
       shell.style.height = box.h + "px";
     } else if (box) {
@@ -368,6 +414,7 @@ export function makeCompanion({ host, root, shell, app, resize, resizeLeft, geom
       placement = "card";
       rect = box;
       shell.dataset.layout = "card";
+      delete shell.dataset.miniPos;
       shell.style.left = box.x + "px";
       shell.style.top = box.y + "px";
       shell.style.width = box.w + "px";
@@ -377,6 +424,7 @@ export function makeCompanion({ host, root, shell, app, resize, resizeLeft, geom
       placement = "below";
       rect = null;
       shell.dataset.layout = "below";
+      delete shell.dataset.miniPos;
       shell.style.left = "";
       shell.style.top = "";
       shell.style.width = (folded ? (miniStyle === "compact" ? 60 : 296) : Math.round(want.iw)) + "px";
@@ -479,37 +527,108 @@ export function makeCompanion({ host, root, shell, app, resize, resizeLeft, geom
   }
 
   function selectBox(snap = false) {
-    if (preference === "below" && folded) {
-      const belowBox = computeBelowFoldedBox();
-      if (belowBox) return belowBox;
-    } else if (preference === "below" && !manual) {
-      return null;
-    }
     const vw = doc.documentElement.clientWidth || win.innerWidth;
     const vh = doc.documentElement.clientHeight || win.innerHeight;
     const p = getRect();
-    if (!p) {
-      if (folded && !manual) {
-        const miniW = miniStyle === "compact" ? 60 : 296;
-        return chooseCard(
-          freeZones(vw, vh, null),
-          {
-            ...want,
-            w: miniW,
-            h: miniStyle === "compact" ? 38 : 48,
-            x: Math.max(18, vw - 18 - miniW),
-            y: Math.min(120, Math.max(18, vh - 80)),
-          },
-          { manual: true, folded: true, compactMini: miniStyle === "compact", snap },
-        );
+
+    if (folded) {
+      const w = miniStyle === "compact" ? 60 : 296;
+      const h = miniStyle === "compact" ? 38 : 48;
+      if (miniDock?.mode === "slot") {
+        const slotBox = computeBelowFoldedBox();
+        if (slotBox) return slotBox;
+        return {
+          x: Math.max(18, vw - 18 - w),
+          y: Math.min(120, Math.max(18, vh - 80)),
+          w,
+          h,
+          zone: "mini-fixed",
+          miniPos: "fixed",
+        };
       }
+      if (miniDock?.mode === "free") {
+        const origin = getDocOrigin();
+        const docW = Math.max(doc.documentElement.scrollWidth || 0, vw);
+        if (miniScrollBehavior === "page") {
+          let docX = miniDock.x;
+          let docY = miniDock.y;
+          if (miniDock.space !== "page") {
+            docX = Math.round(miniDock.x - origin.left);
+            docY = Math.round(miniDock.y - origin.top);
+            miniDock = { mode: "free", x: docX, y: docY, space: "page" };
+          }
+          return {
+            x: Math.round(Math.min(Math.max(8, docX), Math.max(8, docW - w - 8))),
+            y: Math.round(Math.max(8, docY)),
+            w,
+            h,
+            zone: "mini-page",
+            miniPos: "page",
+          };
+        }
+        let vx = miniDock.x;
+        let vy = miniDock.y;
+        if (miniDock.space === "page") {
+          vx = Math.round(miniDock.x + origin.left);
+          vy = Math.round(miniDock.y + origin.top);
+          miniDock = { mode: "free", x: vx, y: vy, space: "viewport" };
+        }
+        return {
+          x: Math.round(Math.min(Math.max(8, vx), Math.max(8, vw - w - 8))),
+          y: Math.round(Math.min(Math.max(8, vy), Math.max(8, vh - h - 8))),
+          w,
+          h,
+          zone: "mini-fixed",
+          miniPos: "fixed",
+        };
+      }
+      if (preference === "below") {
+        const belowBox = computeBelowFoldedBox();
+        if (belowBox) return belowBox;
+      }
+      if (!p) {
+        return {
+          x: Math.max(18, vw - 18 - w),
+          y: Math.min(120, Math.max(18, vh - 80)),
+          w,
+          h,
+          zone: "mini-fixed",
+          miniPos: "fixed",
+        };
+      }
+      const safeTop = Math.max(18, Math.min(p.top, vh - MIN_H - 18));
+      const box = chooseCard(
+        freeZones(vw, vh, p),
+        { ...want, y: manual ? want.y : safeTop },
+        { manual, folded: true, compactMini: miniStyle === "compact", snap },
+      );
+      return box ? { ...box, zone: "mini-fixed", miniPos: "fixed" } : {
+        x: Math.max(18, vw - 18 - w),
+        y: Math.min(120, Math.max(18, vh - 80)),
+        w,
+        h,
+        zone: "mini-fixed",
+        miniPos: "fixed",
+      };
+    }
+
+    if (preference === "below" && !manual) {
       return null;
+    }
+    if (!p) return null;
+    const savedPos = !manual ? cardOpenPos : null;
+    if (savedPos) {
+      return chooseCard(
+        freeZones(vw, vh, p),
+        { ...want, x: savedPos.x, y: savedPos.y },
+        { manual: true, folded: false, compactMini: false, snap },
+      );
     }
     const safeTop = Math.max(18, Math.min(p.top, vh - MIN_H - 18));
     return chooseCard(
       freeZones(vw, vh, p),
       { ...want, y: manual ? want.y : safeTop },
-      { manual, folded, compactMini: miniStyle === "compact", snap },
+      { manual, folded: false, compactMini: false, snap },
     );
   }
 
@@ -539,11 +658,15 @@ export function makeCompanion({ host, root, shell, app, resize, resizeLeft, geom
     if (!box && !folded && manual) manual = false;
     if (!animate && placement === "below" && !folded && viewportStamp === stamp && anchor?.isConnected) box = null;
     viewportStamp = stamp;
-    const next = box ? (box.zone === "below-anchor" ? "below" : "card") : "below";
+    const next = box
+      ? (box.zone === "below-anchor" ? "below" : "card")
+      : "below";
+    const sameMiniPos = !box?.miniPos || shell.dataset.miniPos === box.miniPos;
     if (
       !shell.hidden &&
       !animate &&
       next === placement &&
+      sameMiniPos &&
       ((box && rect && ["x", "y", "w", "h"].every((k) => Math.abs(box[k] - rect[k]) < 1)) || (!box && anchor?.isConnected))
     ) {
       return;
@@ -568,6 +691,8 @@ export function makeCompanion({ host, root, shell, app, resize, resizeLeft, geom
       ih: want.ih,
       preference,
       lastFoldedByMode: { ...lastFoldedByMode },
+      miniDock: miniDock ? { ...miniDock } : null,
+      cardOpenPos: cardOpenPos ? { ...cardOpenPos } : null,
     });
   }
 
@@ -632,11 +757,14 @@ export function makeCompanion({ host, root, shell, app, resize, resizeLeft, geom
       want = state.want;
       manual = state.manual;
       preference = state.pref;
+      miniDock = state.miniDockSnap ? { ...state.miniDockSnap } : null;
+      cardOpenPos = state.cardOpenPos ? { ...state.cardOpenPos } : null;
     }
   }
 
   function begin(event, kind) {
     if (event.button !== 0 || (folded && kind !== "move") || full()) return;
+    refreshPlayer();
     const handle = event.currentTarget;
     const b = shell.getBoundingClientRect();
     event.preventDefault();
@@ -658,6 +786,11 @@ export function makeCompanion({ host, root, shell, app, resize, resizeLeft, geom
       want: { ...want },
       manual,
       pref: preference,
+      miniDockSnap: miniDock ? { ...miniDock } : null,
+      cardOpenPos: cardOpenPos ? { ...cardOpenPos } : null,
+      startedInSlot: miniDock?.mode === "slot" || (miniDock === null && preference === "below"),
+      inToolbarSlot: false,
+      freeMiniViewport: null,
       wasBelow: preference === "below",
       detachedFromBelow: false,
       magnetBelow: false,
@@ -700,24 +833,58 @@ function snapWidthDetent(rawW, bypass = false) {
     if (g.kind === "move") {
       const vw = doc.documentElement.clientWidth || win.innerWidth;
       const vh = doc.documentElement.clientHeight || win.innerHeight;
-      const { tb, p } = getBelowAnchorRefs();
+      const { tb, tbLeft, tbRight, p } = getBelowAnchorRefs();
 
-      if (!dragDockMagnet) {
-        if (folded && preference === "below") {
-          const w = miniStyle === "compact" ? 60 : 296;
-          const h = miniStyle === "compact" ? 38 : 48;
+      // 折叠态胶囊：全局随便摆 + 仅在三连栏正中间推荐空位局部磁吸钉死
+      if (folded) {
+        const w = miniStyle === "compact" ? 60 : 296;
+        const h = miniStyle === "compact" ? 38 : 48;
+        if (!dragDockMagnet && preference === "below") {
           const vx = Math.round(Math.min(Math.max(10, g.start.x + dx), Math.max(10, vw - w - 10)));
           const vy = Math.round(Math.max(14, g.start.y + dy));
-          const box = { x: vx, y: vy, w, h, vx, vy, zone: "below-anchor" };
+          const box = { x: vx, y: vy, w, h, vx, vy, zone: "below-anchor", miniPos: "page" };
           g.belowCustomBox = box;
           present(box);
           return;
         }
+        const rawX = Math.min(Math.max(8, g.start.x + dx), Math.max(8, vw - w - 8));
+        const rawY = Math.min(Math.max(8, g.start.y + dy), Math.max(8, vh - h - 8));
+        const slot = computeToolbarRecommendSlot(tb, tbLeft, tbRight, w, h);
+        const center = { x: rawX + w / 2, y: rawY + h / 2 };
+        const inSlot = Boolean(slot && isInToolbarSlotMagnet(center, slot));
+        if (inSlot) {
+          g.inToolbarSlot = true;
+          g.freeMiniViewport = null;
+          shell.dataset.magnetBelow = "1";
+          showMagnetHint(
+            { x: slot.x - 7, y: slot.y - 5, w: slot.w + 14, h: slot.h + 10 },
+            { capsule: true, label: "松手固定在三连栏空位" },
+          );
+          if (g.startedInSlot && Math.hypot(dx, dy) < 26) {
+            const dampX = Math.round(g.start.x + dx * 0.3);
+            const dampY = Math.round(g.start.y + dy * 0.3);
+            present({ x: dampX, y: dampY, w, h, zone: "mini-fixed", miniPos: "fixed" });
+            return;
+          }
+          const pullX = Math.round(rawX + (slot.x - rawX) * 0.45);
+          const pullY = Math.round(rawY + (slot.y - rawY) * 0.45);
+          present({ x: pullX, y: pullY, w, h, zone: "mini-fixed", miniPos: "fixed" });
+          return;
+        }
+        g.inToolbarSlot = false;
+        hideMagnetHint();
+        delete shell.dataset.magnetBelow;
+        g.freeMiniViewport = { x: rawX, y: rawY };
+        present({ x: Math.round(rawX), y: Math.round(rawY), w, h, zone: "mini-fixed", miniPos: "fixed" });
+        return;
+      }
+
+      if (!dragDockMagnet) {
         const desired = { ...g.start, x: g.start.x + dx, y: g.start.y + dy };
         const box = chooseCard(
           freeZones(vw, vh, p),
           desired,
-          { manual: true, folded, compactMini: miniStyle === "compact" },
+          { manual: true, folded: false, compactMini: false },
         );
         if (!box) return;
         manual = true;
@@ -730,36 +897,18 @@ function snapWidthDetent(rawW, bypass = false) {
         return;
       }
 
-      const mag = isInBelowMagnetZone({ x: event.clientX, y: event.clientY }, p, tb);
+      const mag = isInBelowMagnetZone({ x: event.clientX, y: event.clientY }, p, tb, { folded: false, viewportHeight: vh });
 
-      // 起拖于视频下方且尚未撕离：达到阈值自动转为自由模式，否则保持轻微阻尼。
+      // 展开态起拖于视频下方且尚未撕离：达到阈值自动转为自由模式。
       if (g.wasBelow && !g.detachedFromBelow) {
-        const shouldDetach = folded
-          ? !mag.matched || Math.hypot(dx, dy) > 42
-          : Math.hypot(dx, dy) >= 24 && (!mag.matched || Math.abs(dx) > 48 || dy < -28);
-        if (!shouldDetach) {
-          if (folded) {
-            const w = miniStyle === "compact" ? 60 : 296;
-            const h = miniStyle === "compact" ? 38 : 48;
-            const vx = g.start.x + dx * 0.35;
-            const vy = g.start.y + dy * 0.35;
-            shell.dataset.magnetBelow = "1";
-            present({ x: vx, y: vy, w, h, vx, vy, zone: "below-anchor" });
-          }
-          return;
-        }
-        const cardW = folded ? (miniStyle === "compact" ? 60 : 296) : want.w;
-        const cardH = folded ? (miniStyle === "compact" ? 38 : 48) : want.h;
-        const desiredX = folded
-          ? g.start.x + dx
-          : g.startHandleAlignRight
-            ? event.clientX - cardW + 34
-            : event.clientX - 24;
-        const desiredY = folded ? g.start.y + dy : event.clientY - 18;
+        const shouldDetach = Math.hypot(dx, dy) >= 24 && (!mag.matched || Math.abs(dx) > 48 || dy < -28);
+        if (!shouldDetach) return;
+        const desiredX = g.startHandleAlignRight ? event.clientX - want.w + 34 : event.clientX - 24;
+        const desiredY = event.clientY - 18;
         const box = chooseCard(
           freeZones(vw, vh, p),
-          { w: cardW, h: cardH, x: desiredX, y: desiredY },
-          { manual: true, folded, compactMini: miniStyle === "compact" },
+          { w: want.w, h: want.h, x: desiredX, y: desiredY },
+          { manual: true, folded: false, compactMini: false },
         );
         if (!box) {
           delete shell.dataset.magnetBelow;
@@ -775,34 +924,16 @@ function snapWidthDetent(rawW, bypass = false) {
         want.x = box.x;
         want.y = box.y;
         present(box);
-        if (!folded) showHud(`已切为自由模式 · ${Math.round(box.w)}×${Math.round(box.h)}`, { sticky: true });
+        showHud(`已切为自由模式 · ${Math.round(box.w)}×${Math.round(box.h)}`, { sticky: true });
         return;
       }
 
-      // 自由态拖动：落入视频下方磁吸热区时显示预览槽与吸附光晕。
+      // 展开态自由拖动：落入视频下方磁吸热区时显示预览槽。
       if (mag.matched && mag.previewRect) {
         g.magnetBelow = true;
-        showMagnetHint(mag.previewRect);
         shell.dataset.magnetBelow = "1";
-        if (folded) {
-          const w = miniStyle === "compact" ? 60 : 296;
-          const h = miniStyle === "compact" ? 38 : 48;
-          const cx = mag.previewRect.x + (mag.previewRect.w - w) / 2;
-          const cy = mag.previewRect.y + (mag.previewRect.h - h) / 2;
-          const rawX = g.start.x + dx;
-          const rawY = g.start.y + dy;
-          const pullX = rawX + (cx - rawX) * 0.3;
-          const pullY = rawY + (cy - rawY) * 0.3;
-          present({
-            x: Math.round(Math.min(Math.max(8, pullX), Math.max(8, vw - w - 8))),
-            y: Math.round(Math.min(Math.max(8, pullY), Math.max(8, vh - h - 8))),
-            w,
-            h,
-            zone: "screen",
-          });
-        } else {
-          showHud("松手吸附 · 视频下方模式", { sticky: true });
-        }
+        showMagnetHint(mag.previewRect, { capsule: false, label: "松手吸附到视频下方阅读区" });
+        showHud("松手吸附 · 视频下方模式", { sticky: true });
         return;
       }
 
@@ -817,7 +948,7 @@ function snapWidthDetent(rawW, bypass = false) {
       const box = chooseCard(
         freeZones(vw, vh, p),
         desired,
-        { manual: true, folded, compactMini: miniStyle === "compact" },
+        { manual: true, folded: false, compactMini: false },
       );
       if (!box) return;
       manual = true;
@@ -889,12 +1020,57 @@ function snapWidthDetent(rawW, bypass = false) {
       return;
     }
     if (g.moved) {
+      if (folded && g.kind === "move") {
+        if (g.inToolbarSlot) {
+          hideMagnetHint();
+          delete shell.dataset.magnetBelow;
+          miniDock = { mode: "slot" };
+          if (dragDockMagnet) preference = "below";
+          manual = false;
+          sync(true);
+          recordFoldedState();
+          return;
+        }
+        if (g.freeMiniViewport) {
+          const vw = doc.documentElement.clientWidth || win.innerWidth;
+          const vh = doc.documentElement.clientHeight || win.innerHeight;
+          const w = miniStyle === "compact" ? 60 : 296;
+          const h = miniStyle === "compact" ? 38 : 48;
+          let fx = g.freeMiniViewport.x;
+          let fy = g.freeMiniViewport.y;
+          if (fx < 16) fx = 10;
+          else if (vw - fx - w < 16) fx = Math.max(10, vw - w - 10);
+          if (fy < 16) fy = 10;
+          else if (vh - fy - h < 16) fy = Math.max(10, vh - h - 10);
+          if (g.startedInSlot && dragDockMagnet) preference = "auto";
+          if (miniScrollBehavior === "page") {
+            const origin = getDocOrigin();
+            miniDock = {
+              mode: "free",
+              x: Math.round(fx - origin.left),
+              y: Math.round(fy - origin.top),
+              space: "page",
+            };
+          } else {
+            miniDock = {
+              mode: "free",
+              x: Math.round(fx),
+              y: Math.round(fy),
+              space: "viewport",
+            };
+          }
+          manual = false;
+          sync(true);
+          recordFoldedState();
+          return;
+        }
+      }
       if (dragDockMagnet && g.magnetBelow) {
         hideMagnetHint();
         delete shell.dataset.magnetBelow;
         preference = "below";
         manual = false;
-        applyPolicyOnModeSwitch("below");
+        if (!folded) applyPolicyOnModeSwitch("below");
         sync(true);
         recordFoldedState();
         if (!folded && anchor && shell.getBoundingClientRect().top > win.innerHeight - 120) {
@@ -910,6 +1086,9 @@ function snapWidthDetent(rawW, bypass = false) {
       if (dragDockMagnet && g.detachedFromBelow) {
         applyPolicyOnModeSwitch("card");
         const box = selectBox(true);
+        if (box && box.zone !== "below-anchor") {
+          cardOpenPos = { x: Math.round(box.x), y: Math.round(box.y) };
+        }
         present(box, { animate: true });
         if (box && !folded) showHud(`${ZONE_LABELS[box.zone] || "已切为自由模式"} · ${Math.round(box.w)}×${Math.round(box.h)}`);
         recordFoldedState();
@@ -936,6 +1115,9 @@ function snapWidthDetent(rawW, bypass = false) {
         want.y += proj(g.velY);
       }
       const box = selectBox(true);
+      if (box && box.zone !== "below-anchor" && g.kind === "move") {
+        cardOpenPos = { x: Math.round(box.x), y: Math.round(box.y) };
+      }
       present(box, { animate: true, velocity: hasVelocity ? { vx: g.velX, vy: g.velY } : null });
       if (box) showHud(`${ZONE_LABELS[box.zone] || "已停靠"} · ${Math.round(box.w)}×${Math.round(box.h)}`);
       save();
@@ -976,6 +1158,20 @@ function snapWidthDetent(rawW, bypass = false) {
           preference = "auto";
           want.x = box.x;
           want.y = box.y;
+          if (box.zone !== "below-anchor") {
+            if (folded) {
+              miniDock = miniScrollBehavior === "page"
+                ? {
+                    mode: "free",
+                    x: Math.round(box.x - getDocOrigin().left),
+                    y: Math.round(box.y - getDocOrigin().top),
+                    space: "page",
+                  }
+                : { mode: "free", x: Math.round(box.x), y: Math.round(box.y), space: "viewport" };
+            } else {
+              cardOpenPos = { x: Math.round(box.x), y: Math.round(box.y) };
+            }
+          }
           present(box, { animate: true });
         }
       } else {
@@ -1033,6 +1229,37 @@ function snapWidthDetent(rawW, bypass = false) {
     miniStyle = next;
     shell.dataset.miniStyle = miniStyle;
     if (visible && folded) sync(true);
+  };
+
+  const setMiniScrollBehavior = (next) => {
+    const normalized = next === "page" ? "page" : "fixed";
+    if (normalized === miniScrollBehavior) return;
+    const oldOrigin = getDocOrigin();
+    miniScrollBehavior = normalized;
+    if (miniDock?.mode === "free") {
+      if (normalized === "page" && miniDock.space !== "page") {
+        miniDock = {
+          mode: "free",
+          x: Math.round(miniDock.x - oldOrigin.left),
+          y: Math.round(miniDock.y - oldOrigin.top),
+          space: "page",
+        };
+        save();
+      } else if (normalized === "fixed" && miniDock.space === "page") {
+        const vw = doc.documentElement.clientWidth || win.innerWidth;
+        const vh = doc.documentElement.clientHeight || win.innerHeight;
+        const w = miniStyle === "compact" ? 60 : 296;
+        const h = miniStyle === "compact" ? 38 : 48;
+        miniDock = {
+          mode: "free",
+          x: Math.round(Math.min(Math.max(8, miniDock.x + oldOrigin.left), Math.max(8, vw - w - 8))),
+          y: Math.round(Math.min(Math.max(8, miniDock.y + oldOrigin.top), Math.max(8, vh - h - 8))),
+          space: "viewport",
+        };
+        save();
+      }
+    }
+    if (visible && folded) sync(false);
   };
 
   const boundHandles = new WeakSet();
@@ -1175,6 +1402,7 @@ function snapWidthDetent(rawW, bypass = false) {
     isFolded: () => folded,
     isDragging: () => Boolean(interaction) || Date.now() - lastInteractionEndAt < 220,
     setMiniStyle,
+    setMiniScrollBehavior,
     setBelowMiniConfig,
     setDragDockMagnet,
     setFoldPolicies,

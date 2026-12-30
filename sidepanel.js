@@ -150,6 +150,7 @@ const state = {
     autoOverviewOnTabSwitch: true,
     autoMinimizeOnOutsideClick: true,
     miniCapsuleStyle: "compact",
+    miniScrollBehavior: "fixed",
     dragDockMagnet: true,
     cardFoldPolicy: "remember",
     belowFoldPolicy: "remember",
@@ -2866,6 +2867,13 @@ function syncMiniCapsuleStyleControls(style) {
   });
 }
 
+function syncMiniScrollBehaviorControls(mode) {
+  const normalized = mode === "page" ? "page" : "fixed";
+  document.querySelectorAll("[data-mini-scroll-choice]").forEach((btn) => {
+    btn.setAttribute("aria-pressed", String(btn.dataset.miniScrollChoice === normalized));
+  });
+}
+
 function normalizeHeaderLayoutMode(mode) {
   const value = String(mode || "").trim().toLowerCase();
   return ["standard", "compact", "ultra", "zen"].includes(value) ? value : "compact";
@@ -2882,6 +2890,7 @@ const WORKSPACE_PRESETS = {
     cardHeaderLayoutMode: "ultra",
     belowHeaderLayoutMode: "zen",
     miniCapsuleStyle: "compact",
+    miniScrollBehavior: "fixed",
     belowMiniAnchor: "toolbar-after",
     autoMinimizeOnOutsideClick: true,
     dragDockMagnet: true,
@@ -2900,6 +2909,7 @@ const WORKSPACE_PRESETS = {
     cardHeaderLayoutMode: "compact",
     belowHeaderLayoutMode: "compact",
     miniCapsuleStyle: "full",
+    miniScrollBehavior: "fixed",
     autoMinimizeOnOutsideClick: false,
     dragDockMagnet: false,
     cardFoldPolicy: "remember",
@@ -4031,6 +4041,7 @@ async function loadSettings() {
       belowFoldPolicySelect.value = normalizeFoldPolicy(state.settings.belowFoldPolicy);
     }
     syncMiniCapsuleStyleControls(state.settings.miniCapsuleStyle);
+    syncMiniScrollBehaviorControls(state.settings.miniScrollBehavior);
     syncWorkspacePresetButtons();
     applyOverviewDensity(state.settings.overviewDensity || "compact");
     updateChatWebSearchButton();
@@ -4544,6 +4555,7 @@ async function saveSettings() {
       : Boolean(state.settings.autoOverviewOnTabSwitch),
     autoMinimizeOnOutsideClick: autoMinimizeQuickCheckbox ? autoMinimizeQuickCheckbox.checked : state.settings.autoMinimizeOnOutsideClick !== false,
     miniCapsuleStyle: state.settings.miniCapsuleStyle === "full" ? "full" : "compact",
+    miniScrollBehavior: state.settings.miniScrollBehavior === "page" ? "page" : "fixed",
     dragDockMagnet: dragDockMagnetQuickCheckbox ? dragDockMagnetQuickCheckbox.checked : state.settings.dragDockMagnet !== false,
     cardFoldPolicy: cardFoldPolicySelect ? normalizeFoldPolicy(cardFoldPolicySelect.value) : normalizeFoldPolicy(state.settings.cardFoldPolicy),
     belowFoldPolicy: belowFoldPolicySelect ? normalizeFoldPolicy(belowFoldPolicySelect.value) : normalizeFoldPolicy(state.settings.belowFoldPolicy),
@@ -4577,6 +4589,7 @@ async function saveSettings() {
       belowFoldPolicySelect.value = normalizeFoldPolicy(state.settings.belowFoldPolicy);
     }
     syncMiniCapsuleStyleControls(state.settings.miniCapsuleStyle);
+    syncMiniScrollBehaviorControls(state.settings.miniScrollBehavior);
     syncWorkspacePresetButtons();
     applyOverviewDensity(state.settings.overviewDensity);
     updateChatWebSearchButton();
@@ -5286,6 +5299,7 @@ document.querySelectorAll("[data-workspace-preset]").forEach((btn) => {
     if (belowFoldPolicySelect) belowFoldPolicySelect.value = normalizeFoldPolicy(state.settings.belowFoldPolicy);
     if (belowMiniAnchorSelect) belowMiniAnchorSelect.value = state.settings.belowMiniAnchor || "toolbar-after";
     syncMiniCapsuleStyleControls(state.settings.miniCapsuleStyle);
+    syncMiniScrollBehaviorControls(state.settings.miniScrollBehavior);
     renderNavigationEditor(state.settings);
     applyNavigationLayout(state.settings);
     syncHeaderLayoutChrome();
@@ -5537,6 +5551,21 @@ document.querySelectorAll("[data-mini-style-choice]").forEach((btn) => {
       const res = await send("setSettings", { settings: { miniCapsuleStyle: next } });
       if (res?.settings) state.settings = res.settings;
       showToast(next === "compact" ? "已切换为极简短胶囊" : "已切换为标准标题条");
+    } catch (err) {
+      showToast(`保存失败：${err.message}`, "error");
+    }
+  });
+});
+
+document.querySelectorAll("[data-mini-scroll-choice]").forEach((btn) => {
+  btn.addEventListener("click", async () => {
+    const next = btn.dataset.miniScrollChoice === "page" ? "page" : "fixed";
+    state.settings.miniScrollBehavior = next;
+    syncMiniScrollBehaviorControls(next);
+    try {
+      const res = await send("setSettings", { settings: { miniScrollBehavior: next } });
+      if (res?.settings) state.settings = res.settings;
+      showToast(next === "page" ? "最小化胶囊将随页面滚动" : "最小化胶囊已固定在屏幕");
     } catch (err) {
       showToast(`保存失败：${err.message}`, "error");
     }

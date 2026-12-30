@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "帧页 · 视频阅读台",
-  "version": "0.9.9",
+  "version": "0.9.10",
   "minimum_chrome_version": "116",
   "description": "边看边读：把字幕、提纲、问答和带时间的笔记放进一张清爽的阅读页。",
   "permissions": [

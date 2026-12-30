@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { GAP, freeZones, chooseCard, fitCard, overlaps, unionRects, isPlayerFullscreenLike, isInBelowMagnetZone } from "../lib/companion-layout.js";
+import { GAP, freeZones, chooseCard, fitCard, overlaps, unionRects, isPlayerFullscreenLike, isInBelowMagnetZone, computeToolbarRecommendSlot, isInToolbarSlotMagnet } from "../lib/companion-layout.js";
 
 const p = { left: 40, top: 160, right: 910, bottom: 650 };
 
@@ -87,6 +87,36 @@ test("isInBelowMagnetZone matches toolbar lane and rejects side drag or missing 
 
   assert.deepEqual(isInBelowMagnetZone({ x: 1120, y: 650 }, player, toolbar), { matched: false, previewRect: null });
   assert.deepEqual(isInBelowMagnetZone({ x: 480, y: 300 }, player, toolbar), { matched: false, previewRect: null });
-  assert.deepEqual(isInBelowMagnetZone({ x: 480, y: 650 }, null, toolbar), { matched: false, previewRect: null });
+  assert.deepEqual(isInBelowMagnetZone({ x: 480, y: 650 }, null, null), { matched: false, previewRect: null });
   assert.deepEqual(isInBelowMagnetZone(null, player, toolbar), { matched: false, previewRect: null });
+
+  const deepFolded = isInBelowMagnetZone({ x: 480, y: toolbar.bottom + 220 }, player, toolbar, { folded: true, viewportHeight: 1200 });
+  assert.equal(deepFolded.matched, true);
+  assert.deepEqual(deepFolded.previewRect, { x: 40, y: 690, w: 880, h: 64 });
+
+  const onlyToolbar = isInBelowMagnetZone({ x: 480, y: 650 }, null, toolbar);
+  assert.equal(onlyToolbar.matched, true);
+  assert.deepEqual(onlyToolbar.previewRect, { x: 40, y: 690, w: 880, h: 64 });
+
+  assert.deepEqual(isInBelowMagnetZone({ x: 1120, y: toolbar.bottom + 220 }, player, toolbar, { folded: true, viewportHeight: 1200 }), { matched: false, previewRect: null });
+});
+
+test("computeToolbarRecommendSlot centers capsule between left and right toolbar items with local magnet", () => {
+  const tb = { left: 40, top: 628, right: 920, bottom: 682, width: 880, height: 54 };
+  const tbLeft = { left: 40, top: 641, right: 410, bottom: 669, width: 370, height: 28 };
+  const tbRight = { left: 730, top: 639, right: 920, bottom: 671, width: 190, height: 32 };
+  const slot = computeToolbarRecommendSlot(tb, tbLeft, tbRight, 60, 38);
+  // gap: [420, 720] width=300 => center x = 420 + (300 - 60) / 2 = 540
+  assert.equal(slot.x, 540);
+  assert.equal(slot.y, 636);
+  assert.equal(slot.gapLeft, 420);
+  assert.equal(slot.gapRight, 720);
+
+  assert.equal(isInToolbarSlotMagnet({ x: 570, y: 655 }, slot), true);
+  assert.equal(isInToolbarSlotMagnet({ x: 430, y: 655 }, slot), true);
+  // 简介深处或右侧栏不误触发三连栏局部磁吸
+  assert.equal(isInToolbarSlotMagnet({ x: 570, y: 780 }, slot), false);
+  assert.equal(isInToolbarSlotMagnet({ x: 1120, y: 655 }, slot), false);
+  assert.equal(isInToolbarSlotMagnet(null, slot), false);
+  assert.equal(computeToolbarRecommendSlot(null, tbLeft, tbRight, 60, 38), null);
 });
