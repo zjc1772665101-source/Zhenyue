@@ -158,7 +158,7 @@ function validateDataValue(key, value) {
   const [type, videoId] = key.split(":");
   if (type === "contentDisplayConfig") {
     assertRecord(value, key);
-    return { showMarkButton: value.showMarkButton !== false,
+    return { showMarkButton: Boolean(value.showMarkButton),
       videoActionButtonSize: Math.min(80, Math.max(36, safeNumber(value.videoActionButtonSize, key, 44))) };
   }
   if (type !== "videoHistory" && !/^BV[0-9A-Za-z]{10}$/.test(videoId)) throw new Error(`备份视频标识无效：${key}`);

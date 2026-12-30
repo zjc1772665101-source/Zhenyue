@@ -16,7 +16,7 @@ const debugLog = (...args) => {
 
 let buttonHost = null;
 let noteButtonHost = null;
-let showMarkButton = true;
+let showMarkButton = false;
 let videoActionButtonSize = 44;
 let noteSaving = false;
 let noteKeyboardListenerAdded = false;
@@ -176,7 +176,7 @@ function loadSavedDockTop() {
   try {
     const raw = window.localStorage?.getItem(DOCK_TOP_STORAGE_KEY);
     const parsed = Number(raw);
-    if (Number.isFinite(parsed)) return parsed;
+    if (raw !== null && raw !== "" && Number.isFinite(parsed)) return parsed;
   } catch {}
   return DOCK_DEFAULT_TOP;
 }
@@ -195,22 +195,68 @@ function clampDockTop(rawTop) {
   return Math.min(maxTop, Math.max(minTop, Math.round(rawTop)));
 }
 
+function isWebFullscreenActive() {
+  if (document.body?.classList?.contains("webscreen")) return true;
+  if (document.querySelector(".bpx-state-webscreen, .mode-webfullscreen, [data-screen='web'], .bilibili-player-mode-webfullscreen")) return true;
+  const video = document.querySelector("video");
+  const player = video?.closest("#playerWrap") || video?.closest("#bilibili-player") || video?.closest(".player-wrap,.bpx-player-container") || video;
+  const r = player?.getBoundingClientRect?.();
+  if (r && r.width >= window.innerWidth * 0.92 && r.height >= window.innerHeight * 0.82) return true;
+  return false;
+}
+
+function getContentThemeIsDark() {
+  try {
+    return window.matchMedia?.("(prefers-color-scheme: dark)").matches || false;
+  } catch {
+    return false;
+  }
+}
+
 function syncDockedPositions() {
   dockTop = clampDockTop(dockTop);
   const size = normalizeVideoActionButtonSize(videoActionButtonSize);
-  if (buttonHost?.isConnected) {
-    buttonHost.style.top = `${dockTop}px`;
-    buttonHost.style.right = "14px";
-    buttonHost.style.left = "auto";
+  const video = document.querySelector("video");
+  const player = video?.closest("#playerWrap") || video?.closest("#bilibili-player") || video?.closest(".player-wrap,.bpx-player-container") || video || document.querySelector("#playerWrap,#bilibili-player");
+  const mainRect = player?.getBoundingClientRect();
+  const sendingBar = player?.querySelector?.(".bpx-player-sending-area") || document.querySelector(".bpx-player-sending-area");
+  const barRect = sendingBar?.getBoundingClientRect?.();
+  let area = mainRect;
+  if (mainRect && barRect && barRect.width > 80 && barRect.height > 12 && Math.abs(barRect.top - mainRect.bottom) < 90) {
+    const left = Math.min(mainRect.left, barRect.left);
+    const right = Math.max(mainRect.right, barRect.right);
+    const top = Math.min(mainRect.top, barRect.top);
+    const bottom = Math.max(mainRect.bottom, barRect.bottom);
+    area = { left, right, top, bottom, width: right - left, height: bottom - top };
   }
-  if (noteButtonHost?.isConnected && !getFullscreenTarget()) {
-    const noteTop = buttonHost?.isConnected && buttonHost.style.display !== "none"
-      ? dockTop + size + DOCK_BUTTON_GAP
-      : dockTop;
-    noteButtonHost.style.top = `${noteTop}px`;
-    noteButtonHost.style.right = "14px";
-    noteButtonHost.style.left = "auto";
+  const shown = buttonHost?.isConnected && buttonHost.style.display !== "none";
+  const noteShown = noteButtonHost?.isConnected && noteButtonHost.style.display !== "none" && !getFullscreenTarget();
+  const buttons = [shown ? buttonHost : null, noteShown ? noteButtonHost : null].filter(Boolean);
+  const total = buttons.length * size + Math.max(0, buttons.length - 1) * DOCK_BUTTON_GAP;
+  let x = window.innerWidth - size - 14;
+  let y = dockTop;
+  let axis = "vertical";
+  let available = !isWebFullscreenActive();
+  if (available && area && area.width > 80 && area.height > 80 && area.top < window.innerHeight && area.bottom > 0) {
+    if (window.innerWidth - area.right >= size + 24) {
+      x = window.innerWidth - size - 14;
+    } else if (area.left >= size + 24) {
+      x = 14;
+    } else if (window.innerHeight - area.bottom >= size + 16) {
+      // 窄屏时水平收在播放器外部下方右下角，既零重叠视频画面也保留随时可呼出入口
+      x = Math.max(12, window.innerWidth - total - 16);
+      y = Math.max(area.bottom + 12, window.innerHeight - size - 18);
+      axis = "horizontal";
+    } else {
+      available = false; // 上下左右均无安全区（如网页全屏）时静默隐藏
+    }
   }
+  buttons.forEach((node, i) => {
+    node.style.visibility = available ? "visible" : "hidden";
+    node.style.top = `${y + (axis === "vertical" ? i * (size + DOCK_BUTTON_GAP) : 0)}px`;
+    node.style.left = `${x + (axis === "horizontal" ? i * (size + DOCK_BUTTON_GAP) : 0)}px`;
+    node.style.right = "auto";
+  });
 }
 
 function attachVerticalDrag(button, onClick) {
@@ -266,30 +312,24 @@ function attachVerticalDrag(button, onClick) {
 
 function createDigestButton() {
   const button = document.createElement("button");
-  button.id = "bili-digest-button";
+  button.id = "zhenye-bili-digest-button";
   button.type = "button";
-  button.title = "打开 Bili Digest（可按住上下拖动位置）";
-  button.textContent = "精读";
+  button.title = "打开帧页（可按住上下拖动位置）";
+  button.setAttribute("aria-label", "打开帧页");
+  button.innerHTML =
+    '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex:none"><path d="M4.5 5.5A1.5 1.5 0 0 1 6 4h5a2 2 0 0 1 2 2v13a1.5 1.5 0 0 0-1.5-1.5H6A1.5 1.5 0 0 1 4.5 16V5.5Z"/><path d="M19.5 5.5A1.5 1.5 0 0 0 18 4h-5a2 2 0 0 0-2 2v13a1.5 1.5 0 0 1 1.5-1.5H18a1.5 1.5 0 0 0 1.5-1.5V5.5Z"/></svg><span style="font-size:9.5px;line-height:1;letter-spacing:0.05em">帧页</span>';
 
-  applyVideoActionButtonStyle(button);
-
-  button.addEventListener("mouseenter", () => {
-    button.style.background = "#00aeec";
-    button.style.borderColor = "#00aeec";
-  });
-  button.addEventListener("mouseleave", () => {
-    button.style.background = "#18191c";
-    button.style.borderColor = "rgba(255, 255, 255, 0.22)";
-  });
+  applyVideoActionButtonStyle(button, "digest");
+  attachGlassHoverAndMagnet(button, "digest");
   attachVerticalDrag(button, async () => {
     try {
       const result = await chrome.runtime.sendMessage({ action: "openSidePanel" });
       if (result && (result.opened === false || result.success === false)) {
-        showToast(result.hint || "请点击浏览器工具栏上的 Bili Digest 图标打开侧栏");
+        showToast(result.hint || "请点击浏览器工具栏上的 帧页图标打开侧栏");
       }
     } catch (error) {
       console.error("[BiliDigest] 打开侧边栏失败", error);
-      showToast("打开侧边栏失败，请点击浏览器工具栏上的 Bili Digest 图标");
+      showToast("打开侧边栏失败，请点击浏览器工具栏上的 帧页图标");
     }
   });
 
@@ -302,31 +342,86 @@ function normalizeVideoActionButtonSize(value) {
   return Math.min(80, Math.max(36, Math.round(numeric / 2) * 2));
 }
 
+function attachGlassHoverAndMagnet(button, kind) {
+  const reduced = () => {
+    try { return window.matchMedia?.("(prefers-reduced-motion: reduce)").matches; } catch { return false; }
+  };
+  let hovered = false;
+  let pressed = false;
+  const paintHover = () => {
+    const dark = getContentThemeIsDark();
+    const isMark = kind === "mark";
+    const accent = dark ? (isMark ? "#DF8170" : "#C5D99F") : (isMark ? "#9E4234" : "#384724");
+    const tint = dark
+      ? (isMark ? "rgba(223, 129, 112, 0.14)" : "rgba(169, 192, 127, 0.14)")
+      : (isMark ? "rgba(158, 66, 52, 0.08)" : "rgba(75, 93, 50, 0.09)");
+    const border = dark
+      ? (isMark ? "rgba(223, 129, 112, 0.36)" : "rgba(169, 192, 127, 0.38)")
+      : (isMark ? "rgba(158, 66, 52, 0.28)" : "rgba(75, 93, 50, 0.30)");
+    button.style.background = tint;
+    button.style.color = accent;
+    button.style.borderColor = border;
+    button.style.boxShadow = dark
+      ? "inset 0 1px 0 rgba(255, 252, 245, 0.12), 0 2px 8px rgba(0, 0, 0, 0.28)"
+      : "inset 0 1px 0 rgba(255, 252, 245, 0.55), 0 2px 8px rgba(32, 26, 18, 0.07)";
+    if (!reduced()) {
+      button.style.transform = pressed ? "scale(0.96)" : "scale(1.02)";
+    }
+  };
+  button.addEventListener("pointerenter", () => {
+    hovered = true;
+    paintHover();
+  });
+  button.addEventListener("pointerleave", () => {
+    hovered = false;
+    pressed = false;
+    applyVideoActionButtonStyle(button);
+  });
+  button.addEventListener("pointerdown", () => {
+    pressed = true;
+    paintHover();
+  });
+  button.addEventListener("pointerup", () => {
+    pressed = false;
+    if (hovered) paintHover();
+    else applyVideoActionButtonStyle(button);
+  });
+}
+
 function applyVideoActionButtonStyle(button) {
   if (!button) return;
   const size = normalizeVideoActionButtonSize(videoActionButtonSize);
-  const fontSize = Math.max(12, Math.round(size * 0.31));
-  const borderRadius = Math.min(12, Math.max(6, Math.round(size * 0.2)));
+  const borderRadius = Math.min(20, Math.max(13, Math.round(size * 0.34)));
+  const dark = getContentThemeIsDark();
+  const bg = dark ? "#24251F" : "#FAF8F3";
+  const fg = dark ? "#EAE4DA" : "#25221D";
+  const ring = dark ? "rgba(255, 248, 236, 0.16)" : "rgba(37, 34, 29, 0.15)";
+  const shadow = dark
+    ? "inset 0 1px 0 rgba(255, 252, 245, 0.10), 0 2px 8px rgba(0, 0, 0, 0.30)"
+    : "inset 0 1px 0 rgba(255, 252, 245, 0.72), 0 2px 7px rgba(32, 26, 18, 0.06)";
   button.style.cssText = `
     display: inline-flex;
+    flex-direction: column;
     align-items: center;
     justify-content: center;
+    gap: 2px;
     width: ${size}px;
     height: ${size}px;
     padding: 0;
-    border: 1px solid rgba(255, 255, 255, 0.22);
+    border: 1px solid ${ring};
     border-radius: ${borderRadius}px;
-    background: #18191c;
-    color: #ffffff;
-    font-family: "PingFang SC", "Microsoft YaHei", sans-serif;
-    font-size: ${fontSize}px;
+    corner-shape: squircle;
+    background: ${bg};
+    color: ${fg};
+    font-family: "Stack Sans Text", "PingFang SC", "Microsoft YaHei", sans-serif;
+    font-size: 9.5px;
     font-weight: 600;
     line-height: 1;
     cursor: pointer;
     white-space: nowrap;
     flex: 0 0 auto;
-    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.24);
-    transition: background 0.15s ease, border-color 0.15s ease;
+    box-shadow: ${shadow};
+    transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease, transform 130ms cubic-bezier(0.22, 1.06, 0.36, 1);
     user-select: none;
     touch-action: none;
   `;
@@ -335,7 +430,7 @@ function applyVideoActionButtonStyle(button) {
 function ensureButtonHost() {
   if (buttonHost?.isConnected) return buttonHost;
   buttonHost = document.createElement("div");
-  buttonHost.id = "bili-digest-button-host";
+  buttonHost.id = "zhenye-bili-digest-button-host";
   buttonHost.style.cssText = "position: fixed; right: 14px; z-index: 9998; display: none;";
   buttonHost.appendChild(createDigestButton());
   (document.body || document.documentElement).appendChild(buttonHost);
@@ -371,24 +466,19 @@ function scheduleUpdate(delay = 100) {
 function ensureNoteButtonHost() {
   if (noteButtonHost?.isConnected) return noteButtonHost;
   noteButtonHost = document.createElement("div");
-  noteButtonHost.id = "bili-digest-note-button-host";
+  noteButtonHost.id = "zhenye-bili-digest-note-button-host";
   noteButtonHost.style.cssText =
     "position: fixed; right: 14px; z-index: 9998; display: none;";
 
   const button = document.createElement("button");
-  button.id = "bili-digest-note-button";
+  button.id = "zhenye-bili-digest-note-button";
   button.type = "button";
   button.title = "标记当前播放位置（快捷键 N，可拖动位置）";
-  button.textContent = "标记";
+  button.setAttribute("aria-label", "标记当前播放位置");
+  button.innerHTML =
+    '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex:none"><path d="m19 21-7-4.5L5 21V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2Z"/></svg><span style="font-size:9.5px;line-height:1;letter-spacing:0.05em">标记</span>';
   applyVideoActionButtonStyle(button);
-  button.addEventListener("mouseenter", () => {
-    button.style.background = "#fb7299";
-    button.style.borderColor = "#fb7299";
-  });
-  button.addEventListener("mouseleave", () => {
-    button.style.background = "#18191c";
-    button.style.borderColor = "rgba(255, 255, 255, 0.22)";
-  });
+  attachGlassHoverAndMagnet(button, "mark");
   attachVerticalDrag(button, () => {
     captureCurrentNote();
   });
@@ -525,6 +615,7 @@ function watchNavigation() {
   };
 
   window.addEventListener("popstate", check);
+  let dockFrame=0;window.addEventListener("scroll",()=>{if(!dockFrame)dockFrame=window.requestAnimationFrame(()=>{dockFrame=0;syncDockedPositions();});},{passive:true});
 
   // 兜底轮询：B站部分导航不走 history API
   setInterval(() => {
@@ -562,7 +653,7 @@ async function loadContentSettings() {
     applyShowMarkButton(result?.showMarkButton);
     applyVideoActionButtonSize(result?.videoActionButtonSize);
   } catch {
-    applyShowMarkButton(true);
+    applyShowMarkButton(false);
     applyVideoActionButtonSize(44);
   }
 }
@@ -572,28 +663,41 @@ async function loadContentSettings() {
 // ============================================================
 
 function showToast(text, kind = "info") {
-  document.getElementById("bili-digest-toast")?.remove();
+  document.getElementById("zhenye-bili-digest-toast")?.remove();
   const toast = document.createElement("div");
-  toast.id = "bili-digest-toast";
-  toast.textContent = text;
-  const background = kind === "error" ? "#f85a54" : "#00aeec";
+  toast.id = "zhenye-bili-digest-toast";
+  const dotColor = kind === "error" ? "#f46b6b" : "#5cb8f0";
+  const dot = document.createElement("span");
+  dot.style.cssText = `width:7px;height:7px;border-radius:50%;background:${dotColor};flex:none;`;
+  const msg = document.createElement("span");
+  msg.textContent = text;
+  toast.append(dot, msg);
   toast.style.cssText = `
     position: fixed;
     bottom: 24px;
     right: 24px;
     z-index: 2147483647;
     max-width: 360px;
-    padding: 12px 18px;
-    border-radius: 10px;
-    background: ${background};
-    color: #fff;
-    font-size: 13px;
-    line-height: 1.5;
-    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.25);
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 9px 14px;
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    border-radius: 999px;
+    background: rgba(20, 26, 36, 0.92);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+    color: #f4f7fb;
+    font-family: "Stack Sans Text", "PingFang SC", "Microsoft YaHei", sans-serif;
+    font-size: 12.5px;
+    font-weight: 550;
+    line-height: 1.4;
+    box-shadow: 0 8px 26px rgba(0, 0, 0, 0.3);
+    pointer-events: none;
   `;
   const fullscreenTarget = getFullscreenTarget();
   (fullscreenTarget || document.body).appendChild(toast);
-  setTimeout(() => toast.remove(), 3000);
+  setTimeout(() => toast.remove(), 2800);
 }
 
 // ============================================================

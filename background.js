@@ -20,6 +20,7 @@ import {
   TYPOGRAPHY_DEFAULTS,
   normalizeTypographySettings,
   normalizeShowBrandText,
+  normalizeShowMarkButton,
 } from "./lib/typography.js";
 import {
   NAVIGATION_DEFAULTS,
@@ -31,8 +32,14 @@ import {
   requestAiCompletion,
   requestAiCompletionStream,
   requestModelList,
+  testProviderKeys,
   parseLooseJson,
 } from "./lib/ai.js";
+import {
+  parseApiKeyList,
+  formatApiKeyList,
+  clearKeyPoolCooldown,
+} from "./lib/key-pool.js";
 import {
   normalizeWebSearchConfig,
   searchWebWithProvider,
@@ -65,9 +72,25 @@ const DEFAULT_SETTINGS = {
   targetLanguage: "English",
   customLanguage: "",
   thinkingLevel: "off",
-  showMarkButton: true,
+  serviceTier: "default",
+  headerLayoutMode: "ultra",
+  cardHeaderLayoutMode: "ultra",
+  belowHeaderLayoutMode: "zen",
+  belowMiniAnchor: "toolbar-after",
+  belowMiniOffset: { x: 0, y: 0 },
+  arcGrainMode: "all",
+  autoOverviewOnOpen: false,
+  autoOverviewOnTabSwitch: true,
+  autoMinimizeOnOutsideClick: true,
+  miniCapsuleStyle: "compact",
+  dragDockMagnet: true,
+  cardFoldPolicy: "remember",
+  belowFoldPolicy: "remember",
+  overviewDensity: "compact",
+  showMarkButton: false,
   showBrandText: true,
   transcriptAutoFollow: true,
+  commentsTabOptIn: false,
   ...NAVIGATION_DEFAULTS,
   ...TYPOGRAPHY_DEFAULTS,
 };
@@ -198,12 +221,18 @@ function mergeSettings(target, source) {
   const mergedSource = { ...target, ...source };
   const normalizedTypography = normalizeTypographySettings(mergedSource);
   const normalizedNavigation = normalizeNavigationSettings(mergedSource);
+  let commentsTabOptIn = Boolean(target.commentsTabOptIn);
+  if (typeof source.commentsTabOptIn === "boolean") {
+    commentsTabOptIn = source.commentsTabOptIn;
+  } else if (Array.isArray(source.navHiddenTabs)) {
+    commentsTabOptIn = !source.navHiddenTabs.includes("comments");
+  }
   return {
     ...target,
-    aiApiKey: typeof source.aiApiKey === "string" ? source.aiApiKey : target.aiApiKey,
+    aiApiKey: typeof source.aiApiKey === "string" ? formatApiKeyList(source.aiApiKey) : target.aiApiKey,
     aiBaseUrl: typeof source.aiBaseUrl === "string" ? source.aiBaseUrl : target.aiBaseUrl,
     aiModel: typeof source.aiModel === "string" ? source.aiModel : target.aiModel,
-    asrGroqApiKey: typeof source.asrGroqApiKey === "string" ? source.asrGroqApiKey : target.asrGroqApiKey,
+    asrGroqApiKey: typeof source.asrGroqApiKey === "string" ? formatApiKeyList(source.asrGroqApiKey) : target.asrGroqApiKey,
     asrModel: typeof source.asrModel === "string" ? source.asrModel : target.asrModel,
     asrLanguage: typeof source.asrLanguage === "string" ? source.asrLanguage : target.asrLanguage,
     webSearchProvider: typeof source.webSearchProvider === "string" ? source.webSearchProvider : target.webSearchProvider,
@@ -220,9 +249,78 @@ function mergeSettings(target, source) {
     targetLanguage: typeof source.targetLanguage === "string" ? source.targetLanguage : target.targetLanguage,
     customLanguage: typeof source.customLanguage === "string" ? source.customLanguage : target.customLanguage,
     thinkingLevel: typeof source.thinkingLevel === "string" ? source.thinkingLevel : target.thinkingLevel,
-    showMarkButton: typeof source.showMarkButton === "boolean" ? source.showMarkButton : target.showMarkButton,
+    serviceTier: ["default", "fast", "priority", "flex"].includes(String(source.serviceTier ?? "").trim().toLowerCase())
+      ? String(source.serviceTier).trim().toLowerCase()
+      : target.serviceTier,
+    headerLayoutMode: ["standard", "compact", "ultra", "zen"].includes(String(source.headerLayoutMode ?? "").trim().toLowerCase())
+      ? String(source.headerLayoutMode).trim().toLowerCase()
+      : target.headerLayoutMode,
+    cardHeaderLayoutMode: (() => {
+      const valid = ["standard", "compact", "ultra", "zen"];
+      const explicit = String(source.cardHeaderLayoutMode ?? "").trim().toLowerCase();
+      if (valid.includes(explicit)) return explicit;
+      const legacy = String(source.headerLayoutMode ?? "").trim().toLowerCase();
+      if (source.cardHeaderLayoutMode === undefined && valid.includes(legacy)) return legacy;
+      return valid.includes(String(target.cardHeaderLayoutMode)) ? target.cardHeaderLayoutMode : "ultra";
+    })(),
+    belowHeaderLayoutMode: (() => {
+      const valid = ["standard", "compact", "ultra", "zen"];
+      const explicit = String(source.belowHeaderLayoutMode ?? "").trim().toLowerCase();
+      if (valid.includes(explicit)) return explicit;
+      const legacy = String(source.headerLayoutMode ?? "").trim().toLowerCase();
+      if (source.belowHeaderLayoutMode === undefined && valid.includes(legacy)) return legacy;
+      return valid.includes(String(target.belowHeaderLayoutMode)) ? target.belowHeaderLayoutMode : "zen";
+    })(),
+    belowMiniAnchor: ["toolbar-after", "toolbar-right", "player-center", "custom"].includes(String(source.belowMiniAnchor ?? "").trim().toLowerCase())
+      ? String(source.belowMiniAnchor).trim().toLowerCase()
+      : target.belowMiniAnchor,
+    belowMiniOffset: (() => {
+      const raw = source.belowMiniOffset;
+      if (raw && typeof raw === "object") {
+        const x = Number(raw.x);
+        const y = Number(raw.y);
+        if (Number.isFinite(x) && Number.isFinite(y)) {
+          return {
+            x: Math.min(2000, Math.max(-2000, Math.round(x))),
+            y: Math.min(2000, Math.max(-2000, Math.round(y))),
+          };
+        }
+      }
+      return target.belowMiniOffset && typeof target.belowMiniOffset === "object"
+        ? { x: Number(target.belowMiniOffset.x) || 0, y: Number(target.belowMiniOffset.y) || 0 }
+        : { x: 0, y: 0 };
+    })(),
+    arcGrainMode: source.arcGrainMode === "frame" || source.arcGrainMode === "all"
+      ? source.arcGrainMode
+      : target.arcGrainMode,
+    autoOverviewOnOpen: typeof source.autoOverviewOnOpen === "boolean"
+      ? source.autoOverviewOnOpen
+      : target.autoOverviewOnOpen,
+    autoOverviewOnTabSwitch: typeof source.autoOverviewOnTabSwitch === "boolean"
+      ? source.autoOverviewOnTabSwitch
+      : target.autoOverviewOnTabSwitch,
+    autoMinimizeOnOutsideClick: typeof source.autoMinimizeOnOutsideClick === "boolean"
+      ? source.autoMinimizeOnOutsideClick
+      : target.autoMinimizeOnOutsideClick,
+    miniCapsuleStyle: source.miniCapsuleStyle === "full" || source.miniCapsuleStyle === "compact"
+      ? source.miniCapsuleStyle
+      : target.miniCapsuleStyle,
+    dragDockMagnet: typeof source.dragDockMagnet === "boolean"
+      ? source.dragDockMagnet
+      : target.dragDockMagnet,
+    cardFoldPolicy: ["remember", "minimized", "expanded"].includes(String(source.cardFoldPolicy ?? "").trim().toLowerCase())
+      ? String(source.cardFoldPolicy).trim().toLowerCase()
+      : target.cardFoldPolicy,
+    belowFoldPolicy: ["remember", "minimized", "expanded"].includes(String(source.belowFoldPolicy ?? "").trim().toLowerCase())
+      ? String(source.belowFoldPolicy).trim().toLowerCase()
+      : target.belowFoldPolicy,
+    overviewDensity: source.overviewDensity === "comfortable" || source.overviewDensity === "compact"
+      ? source.overviewDensity
+      : target.overviewDensity,
+    showMarkButton: normalizeShowMarkButton(source.showMarkButton, target.showMarkButton),
     showBrandText: normalizeShowBrandText(source.showBrandText, target.showBrandText),
     transcriptAutoFollow: typeof source.transcriptAutoFollow === "boolean" ? source.transcriptAutoFollow : target.transcriptAutoFollow,
+    commentsTabOptIn,
     ...normalizedNavigation,
     ...normalizedTypography,
   };
@@ -231,7 +329,7 @@ function mergeSettings(target, source) {
 async function saveSettings(settings) {
   await store.set("settings", settings);
   await store.set("contentDisplayConfig", {
-    showMarkButton: settings.showMarkButton !== false,
+    showMarkButton: Boolean(settings.showMarkButton),
     videoActionButtonSize: settings.videoActionButtonSize || 44,
   });
 }
@@ -642,7 +740,9 @@ async function handleGenerateAsrTranscript({ bvid, cid, aid, page, title = "", f
   }
 
   const settings = await getSettings();
-  if (!settings.asrGroqApiKey) throw new Error("请先在设置中填写 Groq API Key");
+  if (!parseApiKeyList(settings.asrGroqApiKey).length) {
+    throw new Error("请先在设置中填写 Groq API Key");
+  }
 
   const stream = await fetchLowestBiliAudioStream(bvid, cid);
   const audioBlob = await downloadBiliAudio(stream);
@@ -1189,24 +1289,26 @@ async function handlePolishText({ draft, text }) {
   return { text: polished };
 }
 
-async function handleTestApiKey({ apiKey, baseUrl, model, thinkingLevel }) {
+async function handleTestApiKey({ apiKey, baseUrl, model, thinkingLevel, serviceTier }) {
+  clearKeyPoolCooldown();
   const settings = await getSettings();
   const config = normalizeProviderConfig({
     aiApiKey: apiKey || settings.aiApiKey,
     aiBaseUrl: baseUrl || settings.aiBaseUrl,
     aiModel: model || settings.aiModel,
     thinkingLevel: thinkingLevel ?? settings.thinkingLevel,
+    serviceTier: serviceTier ?? settings.serviceTier,
   });
-  const res = await requestAiCompletion(config, [{ role: "user", content: "Say hello in one word." }]);
-  return { text: res.trim() };
+  return await testProviderKeys(config);
 }
 
 async function handleTestGroqAsr({ apiKey }) {
+  clearKeyPoolCooldown("groq-asr");
   const settings = await getSettings();
   const key = apiKey || settings.asrGroqApiKey;
-  if (!key) throw new Error("请先填写 Groq API Key");
+  if (!parseApiKeyList(key).length) throw new Error("请先填写 Groq API Key");
   const result = await testGroqApiKey(key);
-  return { success: true, available: Boolean(result?.available) };
+  return { success: true, ...result, available: Boolean(result?.available) };
 }
 
 async function handleTestWebSearch({ provider, apiKey, baseUrl, maxResults }) {
@@ -1275,37 +1377,29 @@ if (typeof chrome !== "undefined" && chrome?.runtime?.onMessage) {
         const { action, ...payload } = message || {};
         switch (action) {
           case "openSidePanel": {
-            let tabId = _sender?.tab?.id;
-            if (!tabId && typeof chrome !== "undefined" && chrome?.tabs?.query) {
-              const [tab] = await chrome.tabs.query({
-                active: true,
-                lastFocusedWindow: true,
-              });
-              tabId = tab?.id;
-            }
+            const tabId = _sender?.tab?.id ?? (await chrome.tabs.query({active:true,lastFocusedWindow:true}))[0]?.id;
             try {
-              if (tabId && chrome?.sidePanel?.open) {
-                await chrome.sidePanel.open({ tabId });
-                return { opened: true, success: true };
+              if (!tabId) throw new Error("未找到视频标签页");
+              if (chrome.windows?.create) {
+                return await withLock("reader-window:"+tabId,async()=>{
+                  const url=chrome.runtime.getURL("sidepanel.html")+"?host="+tabId;
+                  const existing=(await chrome.tabs.query({})).find(tab=>tab.url===url);
+                  if(existing) await chrome.windows.update(existing.windowId,{focused:true});
+                  else await chrome.windows.create({url,type:"popup",width:820,height:720,focused:true});
+                  return {opened:true,success:true};
+                });
               }
-              return {
-                opened: false,
-                success: false,
-                hint: "请点击浏览器工具栏上的 Bili Digest 图标打开侧边栏",
-              };
+              // Userscript bridge opens the in-page desk; no privileged window API needed.
+              await chrome.sidePanel.open({tabId});return {opened:true,success:true};
             } catch {
-              return {
-                opened: false,
-                success: false,
-                hint: "请点击浏览器工具栏上的 Bili Digest 图标打开侧边栏",
-              };
+              return {opened:false,success:false,hint:"阅读台未能打开，可点击浏览器工具栏的帧页图标。"};
             }
           }
           case "getContentSettings": {
             const s = await getSettings();
             return {
               success: true,
-              showMarkButton: s.showMarkButton !== false,
+              showMarkButton: Boolean(s.showMarkButton),
               videoActionButtonSize: s.videoActionButtonSize || 44,
             };
           }

@@ -3,7 +3,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { build } from "esbuild";
 
-export const USERSCRIPT_VERSION = "0.5.5";
+export const USERSCRIPT_VERSION = "0.9.9";
 const defaultRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
 function replaceOnce(source, from, to) {
@@ -24,10 +24,14 @@ async function bundle(root, entry, transform = source => source) {
 }
 
 async function embedFonts(root) {
+  const full = process.env.ZHENYE_FULL_FONTS === "1";
+  const fontCssFiles = full
+    ? ["fonts/stack-sans/stack-sans.css", "fonts/misans/MiSans-Regular.min.css",
+      "fonts/misans/MiSans-Medium.min.css", "fonts/misans/MiSans-Bold.min.css"]
+    : ["fonts/stack-sans/stack-sans.css"];
   const fonts = [];
   const fontFiles = {};
-  for (const cssPath of ["fonts/stack-sans/stack-sans.css", "fonts/misans/MiSans-Regular.min.css",
-    "fonts/misans/MiSans-Medium.min.css", "fonts/misans/MiSans-Bold.min.css"]) {
+  for (const cssPath of fontCssFiles) {
     const css = await readFile(path.join(root, cssPath), "utf8");
     for (const match of css.matchAll(/@font-face\s*\{([^}]+)\}/g)) {
       const rule = match[1];
@@ -41,10 +45,10 @@ async function embedFonts(root) {
         unicodeRange: value("unicode-range") || "U+0-10FFFF", file });
     }
   }
-  return { fonts, fontFiles };
+  return { fontPack: full ? "full" : "lite", fonts, fontFiles };
 }
 
-export async function buildUserscript({ root = defaultRoot, outfile = path.join(root, "dist", "bili-digest-plus.user.js") } = {}) {
+export async function buildUserscript({ root = defaultRoot, outfile = path.join(root, "dist", "zhenye.user.js") } = {}) {
   const resources = {};
   for (const name of ["analysis", "chat", "explain", "polish", "translation"]) {
     resources[`prompts/${name}.md`] = await readFile(path.join(root, "prompts", `${name}.md`), "utf8");
@@ -58,7 +62,7 @@ export async function buildUserscript({ root = defaultRoot, outfile = path.join(
     (await readFile(path.join(root, "comments.css"), "utf8").catch(() => ""));
   const css = rawCss
     .replace(/:root\b/g, ".bd-app")
-    .replace(/(?<![-\w])(?:html|body)(?=[\s,{\[])/g, ".bd-app")
+    .replace(/(?<![-\w])(?:html|body)(?=[\s,{\[:])/g, ".bd-app")
     .replace(/@media\s*\(((?:max|min)-width:\s*\d+px)\)/g, "@container bd-sidebar ($1)");
   const assets = { version: USERSCRIPT_VERSION, resources, html, css,
     shellCss: await readFile(path.join(root, "userscript/shell.css"), "utf8"), ...await embedFonts(root) };
@@ -77,6 +81,56 @@ export async function buildUserscript({ root = defaultRoot, outfile = path.join(
     ? fullscreen.parentElement
     : fullscreen;
 }`, "function getFullscreenTarget() { return null; } // 油猴按钮由独立的顶层宿主显示，不插入播放器 DOM");
+    source = replaceOnce(source, `function updateButton() {
+  if (!getBvid() || getFullscreenTarget()) {
+    if (buttonHost) buttonHost.style.display = "none";
+    syncDockedPositions();
+    return;
+  }
+
+  const host = ensureButtonHost();
+  host.style.display = "block";
+  syncDockedPositions();
+}`, "function updateButton() { if (buttonHost) buttonHost.style.display = 'none'; syncDockedPositions(); } // 油猴版已由常驻最小化胶囊替代旧方块入口按钮");
+    source = replaceOnce(source, `function updateNoteButton() {
+  if (!showMarkButton) {
+    removeNoteButtonHost();
+    return;
+  }
+  const video = document.querySelector("video");
+  const visible = Boolean(getBvid() && video);
+  if (!visible) {
+    if (noteButtonHost) noteButtonHost.style.display = "none";
+    return;
+  }
+  ensureNoteButtonHost().style.display = "block";
+  syncDockedPositions();
+}`, "function updateNoteButton() { removeNoteButtonHost(); } // 油猴版已移除页面悬浮标记按钮，集成至面板内");
+    source = replaceOnce(source, `function positionNoteButton() {
+  updateButton();
+  if (!showMarkButton) {
+    removeNoteButtonHost();
+    return;
+  }
+  const fullscreenTarget = getFullscreenTarget();
+  if (fullscreenTarget) {
+    ensureNoteButtonHost();
+    if (noteButtonHost.parentElement !== fullscreenTarget) {
+      fullscreenTarget.appendChild(noteButtonHost);
+    }
+    noteButtonHost.style.cssText =
+      "position: absolute; top: 20px; right: 20px; z-index: 2147483647; display: block;";
+    return;
+  }
+  if (noteButtonHost) {
+    if (noteButtonHost.parentElement !== document.body) {
+      (document.body || document.documentElement).appendChild(noteButtonHost);
+    }
+    noteButtonHost.style.cssText =
+      "position: fixed; right: 14px; z-index: 9998; display: none;";
+    updateNoteButton();
+  }
+}`, "function positionNoteButton() { updateButton(); removeNoteButtonHost(); } // 油猴版已移除页面悬浮标记按钮");
     return source.replaceAll("window.__INITIAL_STATE__", "pageWindow.__INITIAL_STATE__")
       .replaceAll("window.__playinfo__", "pageWindow.__playinfo__")
       .replaceAll("bili-digest-", "bili-digest-tm-")
@@ -86,13 +140,14 @@ export async function buildUserscript({ root = defaultRoot, outfile = path.join(
     source = replaceOnce(source, "const res = await requestLocalFontList();", "const res = await requestLocalFontList(chrome);\n    if (!res.granted) throw new Error(res.supported ? res.error : '当前浏览器不支持本机字体枚举，请使用内置字体预设。');");
     source = replaceOnce(source, "setInterval(detectVideo, 2000);", "setInterval(() => { if (isPanelOpen()) detectVideo(); }, 2000);");
     source = replaceOnce(source, "if (state.video?.bvid) {\n    syncPlaybackTime();", "if (isPanelOpen() && state.video?.bvid) {\n    syncPlaybackTime();");
-    return source + `\nexport function refreshUserscriptPanel() { detectVideo(); }\nexport async function refreshUserscriptSettings() { await loadSettings(); await loadTheme(); }\nchrome.storage.onChanged.addListener((changes, area, remote) => {\n  if (changes.theme) applyTheme(changes.theme.newValue);\n  if (remote && changes.settings) loadSettings();\n  if (remote && state.currentTab === 'notes' && Object.keys(changes).some(key => key.startsWith('notes:'))) refreshNotes();\n});\n`;
+    return source + `\nexport function refreshUserscriptPanel() { detectVideo(); }\nexport function onPanelOpened() { handlePanelOpened(); }\nexport async function refreshUserscriptSettings() { await loadSettings(); await loadTheme(); }\nchrome.storage.onChanged.addListener((changes, area, remote) => {\n  if (changes.theme) applyTheme(changes.theme.newValue);\n  if (changes.inkTheme || changes.paperPreset || changes.arcIntensity || changes.arcNoise || changes.arcGrainMode || changes.arcCustomColors) reloadArcSpaceAppearance();\n  if (remote && changes.settings) loadSettings();\n  if (remote && state.currentTab === 'notes' && Object.keys(changes).some(key => key.startsWith('notes:'))) refreshNotes();\n});\n`;
   });
+  const comments = await bundle(root, "comments.js");
   const main = await bundle(root, "userscript/main.js");
   const wrap = code => `function(env) { const {chrome, fetch, document, window, navigator, pageWindow, isPanelOpen} = env;\n${code}\nreturn __bundle;\n}`;
   const header = `// ==UserScript==
-// @name         Bili Digest Plus 哔哩精读 · 完整油猴版
-// @namespace    bili-digest-plus-userscript
+// @name         帧页 · 视频阅读台
+// @namespace    local.zhenye.video-reader
 // @version      ${USERSCRIPT_VERSION}
 // @description  字幕/双语翻译、AI概览、流式问答、时间戳笔记、历史、Groq字幕、排版与备份
 // @author       Bili Digest contributors
@@ -127,7 +182,7 @@ export async function buildUserscript({ root = defaultRoot, outfile = path.join(
 // @connect      *
 // ==/UserScript==
 `;
-  const result = `${header}\n/* Bili Digest (MIT). Self-contained port: no remote executable dependencies.\n${license.replaceAll('*/', '* /')}\nOriginal MiSans font license:\n${fontLicense.replaceAll('*/', '* /')}\n*/\n(function() {\n'use strict';\nconst ASSETS = ${JSON.stringify(assets)};\nconst FEATURES = { background: ${wrap(background)}, content: ${wrap(contentAdapted)}, sidepanel: ${wrap(sidepanel)} };\n${main}\n})();\n`;
+  const result = `${header}\n/* Bili Digest (MIT). Self-contained port: no remote executable dependencies.\n${license.replaceAll('*/', '* /')}\nOriginal MiSans font license:\n${fontLicense.replaceAll('*/', '* /')}\n*/\n(function() {\n'use strict';\nconst ASSETS = ${JSON.stringify(assets)};\nconst FEATURES = { background: ${wrap(background)}, content: ${wrap(contentAdapted)}, sidepanel: ${wrap(sidepanel)}, comments: ${wrap(comments)} };\n${main}\n})();\n`;
   await mkdir(path.dirname(outfile), { recursive: true });
   await writeFile(outfile, result, "utf8");
   return { outfile, bytes: Buffer.byteLength(result), embeddedFonts: Object.keys(assets.fontFiles).length, version: USERSCRIPT_VERSION };

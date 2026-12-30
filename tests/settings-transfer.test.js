@@ -13,6 +13,16 @@ test("设置导出默认排除 API Key，并包含主题与新增按钮参数", 
       aiApiKey: "sk-secret",
       aiBaseUrl: "https://example.com/v1",
       aiModel: "demo",
+      serviceTier: "fast",
+      headerLayoutMode: "ultra",
+      cardHeaderLayoutMode: "ultra",
+      belowHeaderLayoutMode: "zen",
+      belowMiniAnchor: "custom",
+      belowMiniOffset: { x: 420, y: 12 },
+      arcGrainMode: "frame",
+      autoOverviewOnOpen: true,
+      autoOverviewOnTabSwitch: true,
+      overviewDensity: "comfortable",
       overviewButtonFontSize: 22,
       videoActionButtonSize: 60,
       unknownField: "drop-me",
@@ -25,6 +35,16 @@ test("设置导出默认排除 API Key，并包含主题与新增按钮参数", 
   assert.equal(payload.theme, "dark");
   assert.equal(payload.includesApiKey, false);
   assert.equal("aiApiKey" in payload.settings, false);
+  assert.equal(payload.settings.serviceTier, "fast");
+  assert.equal(payload.settings.headerLayoutMode, "ultra");
+  assert.equal(payload.settings.cardHeaderLayoutMode, "ultra");
+  assert.equal(payload.settings.belowHeaderLayoutMode, "zen");
+  assert.equal(payload.settings.belowMiniAnchor, "custom");
+  assert.deepEqual(payload.settings.belowMiniOffset, { x: 420, y: 12 });
+  assert.equal(payload.settings.arcGrainMode, "frame");
+  assert.equal(payload.settings.autoOverviewOnOpen, true);
+  assert.equal(payload.settings.autoOverviewOnTabSwitch, true);
+  assert.equal(payload.settings.overviewDensity, "comfortable");
   assert.equal(payload.settings.overviewButtonFontSize, 22);
   assert.equal(payload.settings.videoActionButtonSize, 60);
   assert.equal("unknownField" in payload.settings, false);

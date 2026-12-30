@@ -5,6 +5,7 @@ import {
   migrateLegacySettings,
   normalizeProviderConfig,
   resolveTaskConfig,
+  supportsFastServiceTier,
   completionUrl,
   modelsUrl,
   parseModelList,
@@ -13,7 +14,10 @@ import {
   parseLooseJson,
   requestAiCompletion,
   requestAiCompletionStream,
+  requestModelList,
+  testProviderKeys,
 } from "../lib/ai.js";
+import { clearKeyPoolCooldown } from "../lib/key-pool.js";
 
 const MESSAGES = [{ role: "user", content: "你好" }];
 
@@ -553,5 +557,193 @@ test("流式请求支持外部 AbortSignal 主动取消并标记 userAborted", a
       requestAiCompletionStream(COMPAT_CONFIG, MESSAGES, { signal: ac.signal, timeoutMs: 5000 }),
       (err) => err?.name === "AbortError" && err?.userAborted === true,
     );
+  });
+});
+
+test("normalizeProviderConfig 与 buildCompletionBody 支持 GPT API Fast 模式（service_tier）", () => {
+  assert.equal(normalizeProviderConfig({ aiBaseUrl: "https://api.openai.com/v1" }).serviceTier, "default");
+  assert.equal(normalizeProviderConfig({ aiBaseUrl: "https://api.openai.com/v1", serviceTier: "fast" }).serviceTier, "fast");
+  assert.equal(normalizeProviderConfig({ aiBaseUrl: "https://api.openai.com/v1", serviceTier: "priority" }).serviceTier, "priority");
+  assert.equal(normalizeProviderConfig({ aiBaseUrl: "https://api.openai.com/v1", serviceTier: "flex" }).serviceTier, "flex");
+  assert.equal(normalizeProviderConfig({ aiBaseUrl: "https://api.openai.com/v1", serviceTier: "invalid" }).serviceTier, "default");
+
+  const openaiFast = buildCompletionBody({ kind: "openai", model: "gpt-5.6-sol", serviceTier: "fast" }, MESSAGES);
+  assert.equal(openaiFast.service_tier, "fast");
+
+  const openaiPriority = buildCompletionBody({ kind: "openai", model: "gpt-5.6-sol", serviceTier: "priority" }, MESSAGES);
+  assert.equal(openaiPriority.service_tier, "priority");
+
+  const openaiDefault = buildCompletionBody({ kind: "openai", model: "gpt-5.6-sol", serviceTier: "default" }, MESSAGES);
+  assert.equal(openaiDefault.service_tier, undefined);
+
+  const deepseekFast = buildCompletionBody({ kind: "deepseek", model: "deepseek-chat", serviceTier: "fast" }, MESSAGES);
+  assert.equal(deepseekFast.service_tier, undefined);
+
+  const anthropicFast = buildCompletionBody({ kind: "anthropic", model: "claude-sonnet-4-5", serviceTier: "fast" }, MESSAGES);
+  assert.equal(anthropicFast.service_tier, undefined);
+});
+
+test("supportsFastServiceTier 仅对 GPT / OpenAI 推理系列模型启用 service_tier", () => {
+  for (const model of ["gpt-4o", "gpt-4o-mini", "gpt-5.6-sol", "openai/gpt-4.1", "chatgpt-4o-latest", "o1", "o1-mini", "o3-mini", "o4-mini"]) {
+    assert.equal(supportsFastServiceTier({ baseUrl: "https://api.openai.com/v1", model }), true, model);
+    assert.equal(supportsFastServiceTier({ kind: "openai", model }), true, `kind:openai ${model}`);
+  }
+  for (const model of ["deepseek-chat", "claude-sonnet-4-5", "gemini-2.5-pro", "qwen-max", "llama-3.3-70b-versatile", "fixture-model", ""]) {
+    assert.equal(supportsFastServiceTier({ baseUrl: "https://api.example.com/v1", model }), false, model);
+    const body = buildCompletionBody({ kind: "openai", model, serviceTier: "fast" }, MESSAGES);
+    assert.equal(body.service_tier, undefined, `must omit service_tier for ${model}`);
+  }
+  assert.equal(supportsFastServiceTier({ baseUrl: "https://api.deepseek.com/v1", model: "gpt-4o" }), false);
+  assert.equal(supportsFastServiceTier({ baseUrl: "https://api.anthropic.com/v1", model: "gpt-4o" }), false);
+});
+
+test("requestAiCompletion 与流式请求在 fast 报 400 service_tier 错误时自动回退 priority 一次", async () => {
+  const nonStreamBodies = [];
+  await withFixtureFetch(async (_url, init) => {
+    nonStreamBodies.push(JSON.parse(init.body));
+    if (nonStreamBodies.length === 1) {
+      return new Response('{"error":{"message":"Invalid service_tier value: fast"}}', { status: 400 });
+    }
+    return new Response(
+      JSON.stringify({ choices: [{ message: { content: "ok" }, finish_reason: "stop" }] }),
+      { status: 200, headers: { "content-type": "application/json" } },
+    );
+  }, async () => {
+    const out = await requestAiCompletion({ ...COMPAT_CONFIG, model: "gpt-5.6-sol", serviceTier: "fast" }, MESSAGES);
+    assert.equal(out, "ok");
+    assert.equal(nonStreamBodies.length, 2);
+    assert.equal(nonStreamBodies[0].service_tier, "fast");
+    assert.equal(nonStreamBodies[1].service_tier, "priority");
+  });
+
+  const streamBodies = [];
+  await withFixtureFetch(async (_url, init) => {
+    streamBodies.push(JSON.parse(init.body));
+    if (streamBodies.length === 1) {
+      return new Response('{"error":{"message":"Unsupported service_tier fast"}}', { status: 400 });
+    }
+    return sseResponse([
+      { choices: [{ delta: { content: "fast-ok" }, finish_reason: "stop" }] },
+    ]);
+  }, async () => {
+    const out = await requestAiCompletionStream({ ...COMPAT_CONFIG, model: "gpt-5.6-sol", serviceTier: "fast" }, MESSAGES);
+    assert.equal(out, "fast-ok");
+    assert.equal(streamBodies.length, 2);
+    assert.equal(streamBodies[0].service_tier, "fast");
+    assert.equal(streamBodies[1].service_tier, "priority");
+  });
+});
+
+test("多 LLM Key：normalizeProviderConfig 去重拆分与自动切换/流式保护/模型拉取/逐把测试", async () => {
+  clearKeyPoolCooldown();
+  const cfg = normalizeProviderConfig({
+    aiApiKey: "sk-llm1111111, sk-llm2222222\nsk-llm1111111\nsk-llm3333333",
+    aiBaseUrl: "https://api.openai.com/v1",
+    aiModel: "gpt-5.6-sol",
+  });
+  assert.equal(cfg.apiKey, "sk-llm1111111");
+  assert.deepEqual(cfg.apiKeys, ["sk-llm1111111", "sk-llm2222222", "sk-llm3333333"]);
+
+  // 非流式 429 自动切换
+  const auths = [];
+  await withFixtureFetch(async (_url, init) => {
+    auths.push(init.headers.Authorization);
+    if (init.headers.Authorization === "Bearer sk-llm1111111") {
+      return new Response('{"error":{"message":"quota exhausted sk-llm1111111"}}', { status: 429 });
+    }
+    return new Response(
+      JSON.stringify({ choices: [{ message: { content: "switched" }, finish_reason: "stop" }] }),
+      { status: 200, headers: { "content-type": "application/json" } },
+    );
+  }, async () => {
+    const out = await requestAiCompletion(cfg, MESSAGES);
+    assert.equal(out, "switched");
+    assert.deepEqual(auths, ["Bearer sk-llm1111111", "Bearer sk-llm2222222"]);
+  });
+
+  // 400 参数错不切换
+  clearKeyPoolCooldown();
+  let calls400 = 0;
+  await withFixtureFetch(async () => {
+    calls400++;
+    return new Response('{"error":{"message":"invalid param"}}', { status: 400 });
+  }, async () => {
+    await assert.rejects(requestAiCompletion(cfg, MESSAGES), /HTTP 400/);
+    assert.equal(calls400, 1);
+  });
+
+  // 流式首包前 429 自动切换并触发 onKeySwitch
+  clearKeyPoolCooldown();
+  const streamAuths = [];
+  const switches = [];
+  await withFixtureFetch(async (_url, init) => {
+    streamAuths.push(init.headers.Authorization);
+    if (streamAuths.length === 1) {
+      return new Response('{"error":{"message":"rate limit"}}', { status: 429 });
+    }
+    return sseResponse([{ choices: [{ delta: { content: "stream-ok" }, finish_reason: "stop" }] }]);
+  }, async () => {
+    const out = await requestAiCompletionStream(cfg, MESSAGES, {
+      onKeySwitch: (info) => switches.push(info),
+    });
+    assert.equal(out, "stream-ok");
+    assert.equal(switches.length, 1);
+    assert.deepEqual(streamAuths, ["Bearer sk-llm1111111", "Bearer sk-llm2222222"]);
+  });
+
+  // 流式已输出 delta 后报错不得切换二次请求
+  clearKeyPoolCooldown();
+  let emittedCalls = 0;
+  await withFixtureFetch(async () => {
+    emittedCalls++;
+    return sseResponse([
+      { choices: [{ delta: { content: "partial" } }] },
+      { error: { message: "insufficient_quota" } },
+    ]);
+  }, async () => {
+    await assert.rejects(requestAiCompletionStream(cfg, MESSAGES), /返回错误/);
+    assert.equal(emittedCalls, 1);
+  });
+
+  // requestModelList 401 自动切下一把 Key
+  clearKeyPoolCooldown();
+  const modelAuths = [];
+  await withFixtureFetch(async (_url, init) => {
+    modelAuths.push(init.headers.Authorization);
+    if (modelAuths.length === 1) {
+      return new Response('{"error":"unauthorized"}', { status: 401 });
+    }
+    return new Response(JSON.stringify({ data: [{ id: "gpt-5.6-sol" }] }), {
+      status: 200,
+      headers: { "content-type": "application/json" },
+    });
+  }, async () => {
+    const models = await requestModelList(cfg);
+    assert.deepEqual(models, ["gpt-5.6-sol"]);
+    assert.deepEqual(modelAuths, ["Bearer sk-llm1111111", "Bearer sk-llm2222222"]);
+  });
+
+  // testProviderKeys 逐把检测
+  clearKeyPoolCooldown();
+  await withFixtureFetch(async (_url, init) => {
+    if (init.headers.Authorization === "Bearer sk-llm1111111") {
+      return new Response('{"error":"rate limit"}', { status: 429 });
+    }
+    if (init.headers.Authorization === "Bearer sk-llm3333333") {
+      return new Response('{"error":"invalid key"}', { status: 401 });
+    }
+    return new Response(
+      JSON.stringify({ choices: [{ message: { content: "hello" }, finish_reason: "stop" }] }),
+      { status: 200, headers: { "content-type": "application/json" } },
+    );
+  }, async () => {
+    const probe = await testProviderKeys(cfg);
+    assert.equal(probe.total, 3);
+    assert.equal(probe.validCount, 1);
+    assert.equal(probe.text, "hello");
+    assert.equal(probe.results[0].ok, false);
+    assert.equal(probe.results[1].ok, true);
+    assert.equal(probe.results[2].ok, false);
+    assert.equal(probe.results[0].masked.includes("sk-llm1111111"), false);
   });
 });

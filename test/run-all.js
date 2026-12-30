@@ -66,7 +66,7 @@ function assert(condition, desc) {
 }
 
 console.log("\n=========================================");
-console.log("  Bili Digest Plus v0.5.5 测试套件运行");
+console.log("  帧页 · 核心回归");
 console.log("=========================================\n");
 
 // --- 1. 字幕与时间戳工具测试 ---
@@ -151,6 +151,9 @@ assert(TRANSFERABLE_SETTING_KEYS.includes("navTabOrder"), "设置备份包含页
 assert(TRANSFERABLE_SETTING_KEYS.includes("navHiddenTabs"), "设置备份包含页签显隐");
 assert(TRANSFERABLE_SETTING_KEYS.includes("navDefaultTab"), "设置备份包含默认页签");
 assert(TRANSFERABLE_SETTING_KEYS.includes("navRememberLastTab"), "设置备份包含记住上次页签开关");
+assert(TRANSFERABLE_SETTING_KEYS.includes("dragDockMagnet"), "设置备份包含拖拽磁吸开关");
+assert(TRANSFERABLE_SETTING_KEYS.includes("cardFoldPolicy"), "设置备份包含自由模式打开策略");
+assert(TRANSFERABLE_SETTING_KEYS.includes("belowFoldPolicy"), "设置备份包含下方模式打开策略");
 
 const sampleSettings = {
   ...TYPOGRAPHY_DEFAULTS,
@@ -334,8 +337,8 @@ function getDomIds(html) {
 const optionsIds = getDomIds(optionsHtml);
 const uniqueOptionsIds = new Set(optionsIds);
 assert(optionsIds.length === uniqueOptionsIds.size, `options.html 无重复 ID (共 ${optionsIds.length} 个)`);
-assert(optionsHtml.includes('id="codeFontSizeOutput"'), "options.html 包含 codeFontSizeOutput 且无重复");
-assert(optionsHtml.includes('id="clearCacheBtn"'), "options.html 包含 clearCacheBtn 缓存清理按钮");
+assert(optionsHtml.includes('sidepanel.html#preferences') && sidepanelHtml.includes('id="codeFontSizeOutput"'), "统一设置页仍能调节代码字号");
+assert(readFileSync(join(rootDir,"options.js"),"utf8").includes('chrome.runtime.getURL("sidepanel.html") + "#preferences"') && sidepanelHtml.includes('id="clearCacheBtn"'), "设置入口与缓存管理接在同一真实页面");
 
 const sidepanelIds = getDomIds(sidepanelHtml);
 const uniqueSidepanelIds = new Set(sidepanelIds);
@@ -385,7 +388,7 @@ assert(backgroundJs.includes('cache: "no-store"'), "B站 fetchJson 禁用缓存"
 const manifestJson = JSON.parse(readFileSync(join(rootDir, "manifest.json"), "utf8"));
 const packageJson = JSON.parse(readFileSync(join(rootDir, "package.json"), "utf8"));
 assert(manifestJson.version === packageJson.version, "manifest 与 package 版本号保持一致");
-assert(manifestJson.version === "0.5.5", "发布版本号为 0.5.5");
+assert(manifestJson.version === "0.9.9" && manifestJson.name.startsWith("帧页"), "独立产品身份与版本为帧页 0.9.9");
 
 const sidepanelJs = readFileSync(join(rootDir, "sidepanel.js"), "utf8");
 assert(sidepanelJs.includes('applyNavigationLayout'), "侧栏实现页签显隐与重排");

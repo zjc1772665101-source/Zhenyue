@@ -1,15 +1,14 @@
 {
   "manifest_version": 3,
-  "name": "Bili Digest Plus 哔哩精读本地增强版",
-  "version": "0.5.5",
+  "name": "帧页 · 视频阅读台",
+  "version": "0.9.9",
   "minimum_chrome_version": "116",
-  "description": "把 B站视频变成学习资料：原生字幕优先，无字幕时可用 Groq Whisper 生成时间轴字幕。",
+  "description": "边看边读：把字幕、提纲、问答和带时间的笔记放进一张清爽的阅读页。",
   "permissions": [
     "sidePanel",
     "storage",
     "tabs",
     "clipboardWrite",
-    "fontSettings",
     "declarativeNetRequestWithHostAccess"
   ],
   "host_permissions": [
@@ -18,7 +17,7 @@
     "http://127.0.0.1/*"
   ],
   "action": {
-    "default_title": "打开 Bili Digest",
+    "default_title": "打开帧页",
     "default_icon": {
       "16": "icons/icon16.png",
       "48": "icons/icon48.png",
@@ -60,5 +59,8 @@
         "path": "rules/bili-media.json"
       }
     ]
-  }
+  },
+  "optional_permissions": [
+    "fontSettings"
+  ]
 }

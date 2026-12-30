@@ -220,7 +220,7 @@ test("CSS vars 完整且只来自清洗值", () => {
   }
   assert.equal(vars["--interface-font-family"], typographyFontFamily("default"));
   assert.equal(vars["--code-font-family"], typographyFontFamily("mono"));
-  assert.equal(vars["--type-title-size"], "50px");
+  assert.equal(vars["--type-title-size"], TYPOGRAPHY_LIMITS.titleFontSize.max + "px");
   assert.equal(vars["--reading-font-size"], "14px");
   assert.equal(vars["--transcript-font-size"], "14px");
   assert.equal(vars["--reading-line-height"], "1.7");
@@ -494,12 +494,13 @@ test("授权后 fontSettings 仍缺失时提示重新加载，而不是 unsuppor
   assert.match(result.error, /重新加载扩展/);
 });
 
-test("showMarkButton 缺失默认开启并严格归一化布尔值", () => {
-  assert.equal(normalizeShowMarkButton(undefined), true);
+test("showMarkButton 缺失默认关闭并严格归一化布尔值", () => {
+  assert.equal(normalizeShowMarkButton(undefined), false);
   assert.equal(normalizeShowMarkButton("false"), false);
   assert.equal(normalizeShowMarkButton("0"), false);
   assert.equal(normalizeShowMarkButton("true"), true);
   assert.equal(normalizeShowMarkButton(false), false);
+  assert.equal(normalizeShowMarkButton(true), true);
 });
 
 test("showBrandText 缺失默认开启并独立归一化", () => {
@@ -511,7 +512,7 @@ test("showBrandText 缺失默认开启并独立归一化", () => {
 });
 
 test("选项页与侧边栏共享五个功能区控件，CSS 具备对应变量和作用域", async () => {
-  const [optionsHtml, sidepanelHtml, sidepanelCss, optionsJs, sidepanelJs, backgroundJs, contentJs, manifestJson, privacyMd, plusManifestJson] = await Promise.all([
+  const [optionsHtml, sidepanelHtml, sidepanelCss, optionsJs, sidepanelJs, backgroundJs, contentJs, manifestJson, privacyMd] = await Promise.all([
     readFile(new URL("../options.html", import.meta.url), "utf8"),
     readFile(new URL("../sidepanel.html", import.meta.url), "utf8"),
     readFile(new URL("../sidepanel.css", import.meta.url), "utf8"),
@@ -521,20 +522,19 @@ test("选项页与侧边栏共享五个功能区控件，CSS 具备对应变量�
     readFile(new URL("../content.js", import.meta.url), "utf8"),
     readFile(new URL("../manifest.json", import.meta.url), "utf8"),
     readFile(new URL("../PRIVACY.md", import.meta.url), "utf8"),
-    readFile(new URL("../../bili-digest-plus/manifest.json", import.meta.url), "utf8"),
   ]);
-  for (const html of [optionsHtml, sidepanelHtml]) {
+  for (const html of [sidepanelHtml]) {
     assert.match(html, /id="fontSearchInput"/);
     assert.match(html, /id="fontSearchStatus"[^>]*role="status"/);
     assert.match(html, /id="showMarkButtonCheckbox"/);
-    assert.match(html, /id="overviewButtonFontSizeRange"[^>]*min="12"[^>]*max="50"/);
+    assert.match(html, /id="overviewButtonFontSizeRange"[^>]*min="12"[^>]*max="30"/);
     assert.match(html, /id="videoActionButtonSizeRange"[^>]*min="36"[^>]*max="80"/);
     assert.match(html, /id="exportSettingsBtn"/);
     assert.match(html, /id="importSettingsBtn"/);
     assert.match(html, /id="settingsImportFile"/);
     for (const region of ["transcript", "overview", "notes", "chat", "settings"]) {
       assert.match(html, new RegExp(`id="${region}FontPresetSelect"`));
-      assert.match(html, new RegExp(`id="${region}FontSizeRange"[^>]*min="12"[^>]*max="50"`));
+      assert.match(html, new RegExp(`id="${region}FontSizeRange"[^>]*min="12"[^>]*max="30"`));
       assert.match(html, new RegExp(`id="${region}FontSizeOutput"`));
     }
   }
@@ -543,30 +543,30 @@ test("选项页与侧边栏共享五个功能区控件，CSS 具备对应变量�
     assert.match(sidepanelCss, new RegExp(`--${region}-font-size`));
     assert.match(sidepanelCss, new RegExp(`#tab-${region}`));
   }
-  assert.match(optionsJs, /filterFontOptions/);
+  assert.match(optionsJs, /sidepanel\.html/);
+  assert.match(optionsHtml, /sidepanel\.html#preferences/);
   assert.match(sidepanelJs, /filterFontOptions/);
-  assert.match(optionsJs, /showMarkButtonCheckbox\.checked/);
   assert.match(sidepanelJs, /showMarkButtonCheckbox\.checked/);
-  assert.match(optionsJs, /showBrandTextCheckbox/);
   assert.match(sidepanelJs, /showBrandTextCheckbox/);
-  assert.match(backgroundJs, /showMarkButton: true/);
+  assert.match(backgroundJs, /showMarkButton: false/);
   assert.match(backgroundJs, /showBrandText: true/);
   assert.match(backgroundJs, /normalizeShowMarkButton/);
   assert.match(backgroundJs, /normalizeShowBrandText/);
-  for (const html of [optionsHtml, sidepanelHtml]) {
+  for (const html of [sidepanelHtml]) {
     assert.match(html, /id="showBrandTextCheckbox"/);
-    assert.match(html, /字幕<\/span><span>概览<\/span><span>笔记<\/span><span>对话<\/span><span>设置<\/span>/);
+    assert.match(html, /字幕<\/span><span>提纲<\/span><span>问答<\/span><span>更多<\/span>/);
   }
   assert.doesNotMatch(sidepanelCss, /\.tab\[data-tab=/);
   assert.match(sidepanelCss, /\.tabs \.tab[\s\S]*--type-nav-size/);
   assert.match(sidepanelCss, /#tab-overview #generateOverviewBtn[\s\S]*--overview-button-font-size/);
-  assert.match(contentJs, /border-radius: 0/);
+  assert.match(contentJs, /border-radius: \$\{borderRadius\}px/);
   assert.match(contentJs, /videoActionButtonSize/);
   assert.match(sidepanelCss, /#tab-settings \.typography-preview \.typography-preview-region\[data-region="transcript"\]/);
   assert.match(contentJs, /storage\?\.onChanged/);
   assert.match(contentJs, /removeNoteButtonHost/);
-  assert.doesNotMatch(manifestJson, /optional_permissions[\s\S]*fontSettings/);
+  assert.ok(JSON.parse(manifestJson).optional_permissions.includes("fontSettings"));
+  assert.ok(!JSON.parse(manifestJson).permissions.includes("fontSettings"));
   assert.match(privacyMd, /queryLocalFonts\(\)/);
-  assert.doesNotMatch(privacyMd, /fontSettings/);
-  assert.match(JSON.parse(plusManifestJson).name, /Bili Digest Plus/);
+  assert.match(privacyMd, /fontSettings/);
+  assert.equal(JSON.parse(manifestJson).name, "帧页 · 视频阅读台");
 });

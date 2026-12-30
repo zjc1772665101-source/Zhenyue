@@ -119,8 +119,9 @@ function powershellQuote(value) {
 }
 
 const manifest = JSON.parse(readFileSync(join(rootDir, "manifest.json"), "utf8"));
-const zipName = `bili-digest-plus-ui-v${manifest.version}.zip`;
-const zipPath = join(rootDir, "..", zipName);
+const zipName = `zhenye-v${manifest.version}.zip`;
+const zipPath = join(rootDir, "dist", zipName);
+mkdirSync(join(rootDir,"dist"),{recursive:true});
 
 console.log(`[Package] Packaging extension from: ${rootDir}`);
 console.log(`[Package] Creating distribution package: ${zipName}`);
