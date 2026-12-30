@@ -68,15 +68,15 @@ Drag the handle toward the zone beneath the player to snap into a clean **Zen re
   </tr>
   <tr>
     <td align="center">
-      <img src="docs/media/demo-theme-studio.gif" width="88%" alt="Live switching across preset palettes, 2D multi-stop color pad, paper surfaces, and light/dark themes" />
+      <img src="docs/media/demo-theme-studio.gif" width="88%" alt="Live switching across Tundra Olive, Sky Blue, Sakura Pink, and Sunset Gold palettes in the 2D gradient studio" />
     </td>
     <td align="center">
-      <img src="docs/media/demo-study-flow.gif" width="88%" alt="Fluid transitions across bilingual subtitles, two-column digest, reasoning popover, Q&A, notes, and command palette" />
+      <img src="docs/media/demo-study-flow.gif" width="88%" alt="Sky Blue light-mode study flow across bilingual subtitles, two-column digest, reasoning popover, Q&A, notes, and command palette" />
     </td>
   </tr>
   <tr>
-    <td align="center"><sub>4 preset palette pages, 1–3 stop 2D gradient pad, wave intensity slider, and real pixel grain knob.</sub></td>
-    <td align="center"><sub>Compact single-row digest toolbar with a unified reasoning & GPT Fast pill and instant tab switching.</sub></td>
+    <td align="center"><sub>Four live moods—Olive Green, Sky Blue, Sakura Pink, and Sunset Gold—with a 1–3 stop 2D gradient pad and pixel grain knob.</sub></td>
+    <td align="center"><sub>Sky Blue light-paper walkthrough with a compact single-row digest toolbar and unified reasoning & GPT Fast pill.</sub></td>
   </tr>
 </table>
 
@@ -84,28 +84,28 @@ Drag the handle toward the zone beneath the player to snap into a clean **Zen re
 
 ## Visual Gallery
 
-### 1. Light & Dark Themes on Calm Paper Surfaces
+### 1. Light & Dark Themes with Two-Stop Gradients
 
-Left: **Light · Warm Terracotta × Ivory Paper** two-column outline. Right: **Dark · Tundra Olive × Ivory Paper** appearance studio with toggleable *Frame + Body* vs. *Frame Only* grain scope.
+Left: **Light · Sakura Peach × Ivory Paper** two-column outline. Right: **Dark · Sky Ocean × Stone Paper** appearance studio (two-stop handles in the 2D pad) with toggleable *Frame + Body* vs. *Frame Only* grain scope.
 
 <p align="center">
-  <img src="docs/media/showcase-dual-theme.png" width="100%" alt="Side-by-side comparison of light-mode outline card and dark-mode ArcMD 2D palette settings" />
+  <img src="docs/media/showcase-dual-theme.png" width="100%" alt="Side-by-side comparison of light Sakura Pink outline card and dark Sky Ocean 2D palette settings" />
 </p>
 
 ### 2. Bilingual Subtitles, Cited Q&A & Timestamped Notes
 
-**Bilingual Subtitles** (auto-follow highlight & original/translated toggle) · **Streaming Q&A** (clickable `mm:ss` citations & optional web search) · **Timestamped Notes** (one-click *Mark Moment*, AI polish & cross-part filtering).
+**Bilingual Subtitles** (Sky Blue × auto-follow highlight) · **Streaming Q&A** (Sakura Pink × clickable `mm:ss` citations) · **Timestamped Notes** (Sunset Gold × one-click *Mark Moment* & AI polish).
 
 <p align="center">
-  <img src="docs/media/showcase-study-suite.png" width="100%" alt="Triptych showcasing bilingual subtitles, streaming video Q&A, and timestamped notes" />
+  <img src="docs/media/showcase-study-suite.png" width="100%" alt="Three-tone light paper triptych: Sky Blue bilingual subtitles, Sakura Pink streaming Q&A, and Sunset Gold timestamped notes" />
 </p>
 
-### 3. Zen Context Menu & Toolbar Mini Capsule
+### 3. Zen Context Menu & Toolbar Mini Capsule (Warm Amber)
 
 Configure **4 header layouts independently** for side-docked and below-player modes (*Standard / Merged 2-Row / Ultra 1-Row / Zen*). Below-player defaults to **Zen mode** with subtle frameless icons—right-click anywhere to switch tabs, layouts, or collapse straight into the mini capsule anchored `14px` left of the Report button without blocking Like / Coin / Favorite / Share.
 
 <p align="center">
-  <img src="docs/media/showcase-below-and-capsule.png" width="100%" alt="Below-player Zen mode right-click context menu and close-up of the mini capsule left of the Report button" />
+  <img src="docs/media/showcase-below-and-capsule.png" width="100%" alt="Dark Warm Amber below-player Zen mode right-click context menu and close-up of the mini capsule left of the Report button" />
 </p>
 
 ---

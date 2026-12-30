@@ -68,15 +68,15 @@
   </tr>
   <tr>
     <td align="center">
-      <img src="docs/media/demo-theme-studio.gif" width="88%" alt="2D 自由调色盘、复古预设色板、纸面预设与深浅色实时切换演示" />
+      <img src="docs/media/demo-theme-studio.gif" width="88%" alt="苔原橄榄绿、晴空天蓝、樱花粉嫩与落日暖金四套配色在 2D 调色盘中实时切换演示" />
     </td>
     <td align="center">
-      <img src="docs/media/demo-study-flow.gif" width="88%" alt="双语字幕、流式提纲、推理档位浮层、问答、笔记与命令面板流畅切换演示" />
+      <img src="docs/media/demo-study-flow.gif" width="88%" alt="浅色晴空天蓝主题下双语字幕、双栏提纲、推理档位浮层、问答、笔记与命令面板流畅切换演示" />
     </td>
   </tr>
   <tr>
-    <td align="center"><sub>4 页预设色板、1–3 色 2D 自由渐变、波浪浓淡条与真像素颗粒旋钮，浅深双色即时预览。</sub></td>
-    <td align="center"><sub>单行提纲顶栏内嵌紧凑推理胶囊（思考深度 + GPT Fast 守卫），高频操作一键直达。</sub></td>
+    <td align="center"><sub>森绿 / 天蓝 / 粉嫩 / 落日暖金四幕实时切换，支持 1–3 色 2D 自由渐变、波浪浓淡条与真像素颗粒旋钮。</sub></td>
+    <td align="center"><sub>晴空天蓝浅色纸感演示，单行提纲顶栏内嵌紧凑推理胶囊（思考深度 + GPT Fast 守卫）。</sub></td>
   </tr>
 </table>
 
@@ -84,28 +84,28 @@
 
 ## 视觉与细节画廊
 
-### 1. 深浅双主题与非纯白纸面
+### 1. 深浅双主题与自由双色渐变
 
-左侧为 **浅色 · 暖砂陶 × 象牙宣** 双栏提纲，右侧为 **深色 · 苔原橄榄 × 象牙宣** 外观工作室；支持「外框 + 正文 / 仅外框」双纸感范围切换。
-
-<p align="center">
-  <img src="docs/media/showcase-dual-theme.png" width="100%" alt="浅色与深色双主题对比：双栏提纲与 ArcMD 2D 调色盘设置界面" />
-</p>
-
-### 2. 一站式伴读学习三件套
-
-**双语字幕**（自动跟随高亮 + 原文/译文切换） · **流式视频问答**（可点时间戳锚点 + 按需联网搜索） · **时间戳笔记**（一键标记此刻 + AI 润色 + 跨分 P 管理）。
+左侧为 **浅色 · 樱花蜜桃粉嫩 × 象牙宣** 双栏提纲，右侧为 **深色 · 晴空海蓝 × 素矿石** 外观工作室（2D 调色盘内双色光点自由调节）；支持「外框 + 正文 / 仅外框」双纸感范围切换。
 
 <p align="center">
-  <img src="docs/media/showcase-study-suite.png" width="100%" alt="双语字幕、流式视频问答与时间戳笔记三联展示" />
+  <img src="docs/media/showcase-dual-theme.png" width="100%" alt="浅色樱花粉嫩双栏提纲与深色晴空海蓝 2D 调色盘设置界面对比" />
 </p>
 
-### 3. 最简模式右键菜单 & 「稿件举报」左侧短胶囊
+### 2. 一站式伴读学习三件套（晴空天蓝 · 樱花粉嫩 · 落日暖金）
+
+**双语字幕**（晴空天蓝 × 自动跟随高亮） · **流式视频问答**（樱花粉嫩 × 可点时间戳锚点） · **时间戳笔记**（落日暖金 × 一键标记此刻 + AI 润色）。
+
+<p align="center">
+  <img src="docs/media/showcase-study-suite.png" width="100%" alt="三色浅纸展示：晴空天蓝双语字幕、樱花粉嫩流式视频问答与落日暖金时间戳笔记" />
+</p>
+
+### 3. 最简模式右键菜单 & 「稿件举报」左侧短胶囊（琥珀暖金）
 
 **右侧停靠与视频下方停靠可分别独立配置 4 档顶栏**（标准 / 合并两行 / 极简单行 / 最简）。下方默认使用**最简无框浅色符号**，右键面板即可直切页签、顶栏形态与功能；收起后极简短胶囊稳稳停靠在「稿件举报」左侧 `14px`，点赞 / 投币 / 收藏 / 转发完全正常。
 
 <p align="center">
-  <img src="docs/media/showcase-below-and-capsule.png" width="100%" alt="视频下方最简模式右键快捷菜单与三连栏稿件举报左侧极简短胶囊特写" />
+  <img src="docs/media/showcase-below-and-capsule.png" width="100%" alt="深色琥珀暖金视频下方最简模式右键快捷菜单与三连栏稿件举报左侧极简短胶囊特写" />
 </p>
 
 ---
