@@ -88,6 +88,7 @@ function start() {
 
   const app = document.createElement("div");
   app.className = "bd-app";
+  app.dataset.runtime = "userscript";
   app.dataset.theme = GM_getValue("bili-digest:userscript:v1:theme", "light");
   app.dataset.ink = GM_getValue("bili-digest:userscript:v1:inkTheme", "lapis");
   app.dataset.paper = GM_getValue("bili-digest:userscript:v1:paperPreset", "warm");
@@ -193,6 +194,7 @@ function start() {
     openPanel: () => expandPanel(),
     openTab: (url) => GM_openInTab(url, { active: true, insert: true }),
     getCurrentUrl: () => location.href,
+    version: ASSETS.version,
     queryLocalFonts: typeof nativeWindow.queryLocalFonts === "function" ? nativeWindow.queryLocalFonts.bind(nativeWindow) : undefined,
   });
 

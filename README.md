@@ -10,7 +10,7 @@
 
 <p>
   <a href="https://github.com/zjc1772665101-source/Zhenyue/releases/latest">
-    <img src="https://img.shields.io/badge/release-v0.9.12-6b775c?style=flat-square" alt="Release v0.9.12" />
+    <img src="https://img.shields.io/badge/release-v0.9.13-6b775c?style=flat-square" alt="Release v0.9.13" />
   </a>
   <a href="LICENSE">
     <img src="https://img.shields.io/badge/license-MIT-8b7d6b?style=flat-square" alt="MIT License" />
@@ -116,13 +116,13 @@
 
 | 版本 | 下载入口 | 特点 | 适合人群 |
 | :--- | :--- | :--- | :--- |
-| **油猴版（推荐）** | [一键安装 `zhenye.user.js`](https://github.com/zjc1772665101-source/Zhenyue/releases/latest/download/zhenye.user.js) | 单文件免解压，覆盖导入无损保留数据，支持 `GM_xmlhttpRequest` 无 CORS 阻断 | 已安装 Tampermonkey 5.3+ 的用户 |
-| **Chrome / Edge 扩展版** | [下载 `zhenye-v0.9.12.zip`](https://github.com/zjc1772665101-source/Zhenyue/releases/latest) | 原生扩展形态，离线目录加载 | 不想安装脚本管理器的用户 |
+| **油猴版（推荐）** | [一键安装 `zhenye.user.js`](https://github.com/zjc1772665101-source/Zhenyue/releases/latest/download/zhenye.user.js) | 单文件免解压，内置轻量 `zhenye.meta.js` 自动更新与手动检查更新，支持 `GM_xmlhttpRequest` 无 CORS 阻断 | 已安装 Tampermonkey 5.3+ 的用户 |
+| **Chrome / Edge 扩展版** | [下载 `zhenye-v0.9.13.zip`](https://github.com/zjc1772665101-source/Zhenyue/releases/latest) | 原生扩展形态，离线目录加载，设置页支持手动检查更新 | 不想安装脚本管理器的用户 |
 
 1. **油猴版**：点击上方直链，或在 Tampermonkey「管理面板 → 实用工具 → 从文件导入」选择 `zhenye.user.js`。
    - 若 Chrome 未执行脚本，请在 Tampermonkey 扩展详情中开启「允许用户脚本」或浏览器开发者模式。
-   - **平滑升级**：保持内部名称 `帧页 · 视频阅读台` 与命名空间 `local.zhenye.video-reader` 不变，从旧版本覆盖导入即可保留全部设置、API Key 与笔记。
-2. **扩展版**：前往 [Releases 页面](https://github.com/zjc1772665101-source/Zhenyue/releases/latest) 下载并解压 `zhenye-v0.9.12.zip`，打开 `chrome://extensions`（或 `edge://extensions`）开启「开发者模式」→「加载已解压的扩展程序」，选择含 `manifest.json` 的目录。
+   - **平滑升级与自动更新**：保持内部名称 `帧页 · 视频阅读台` 与命名空间 `local.zhenye.video-reader` 不变；已接入 `@updateURL`（轻量 `zhenye.meta.js`）与 `@downloadURL`，支持 Tampermonkey 原生自动更新及设置页手动检查更新，无损保留全部设置、API Key 与笔记。
+2. **扩展版**：前往 [Releases 页面](https://github.com/zjc1772665101-source/Zhenyue/releases/latest) 下载并解压 `zhenye-v0.9.13.zip`，打开 `chrome://extensions`（或 `edge://extensions`）开启「开发者模式」→「加载已解压的扩展程序」，选择含 `manifest.json` 的目录。
 
 ---
 
@@ -172,8 +172,8 @@ npm test                 # 核心回归（214 项）、评论与导航测试
 npm run test:userscript  # 油猴适配与 AI 通信测试（67 项）
 node --test tests/*.test.js
 
-npm run userscript       # 构建 dist/zhenye.user.js
-npm run package          # 打包 dist/zhenye-v0.9.12.zip（严格基于 git ls-files 白名单，自动排除 docs/）
+npm run userscript       # 构建 dist/zhenye.user.js 与轻量 dist/zhenye.meta.js
+npm run package          # 打包 dist/zhenye-v0.9.13.zip（严格基于 git ls-files 白名单，自动排除 docs/）
 ```
 
 > 所有展示截图与动图均由真实构建的 `dist/zhenye.user.js` 离线合成拍摄，未调用任何外部模型接口。

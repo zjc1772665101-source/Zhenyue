@@ -58,6 +58,10 @@ import {
   requestAiCompletionStream,
   parseLooseJson,
 } from "./lib/ai.js";
+import {
+  isSafeGithubReleaseUrl,
+  RELEASES_PAGE_URL,
+} from "./lib/update-check.js";
 import { parseApiKeyList, formatApiKeyList } from "./lib/key-pool.js";
 import {
   WEB_SEARCH_PROVIDERS,
@@ -427,6 +431,9 @@ const customLanguageGroup = $("customLanguageGroup");
 const saveSettingsBtn = $("saveSettingsBtn");
 const savedHint = $("savedHint");
 const openFullOptionsBtn = $("openFullOptionsBtn");
+const currentVersionText = $("currentVersionText");
+const checkUpdateBtn = $("checkUpdateBtn");
+const updateCheckResult = $("updateCheckResult");
 const navLayoutList = $("navLayoutList");
 const navDefaultTabSelect = $("navDefaultTabSelect");
 const navRememberLastTabCheckbox = $("navRememberLastTabCheckbox");
@@ -6255,6 +6262,57 @@ if (typeof chrome !== "undefined" && chrome?.runtime?.onMessage) {
 loadTheme();
 loadInkTheme();
 loadSettings();
+const initialManifestVersion = chrome?.runtime?.getManifest?.()?.version;
+if (currentVersionText && initialManifestVersion) {
+  currentVersionText.textContent = `v${initialManifestVersion}`;
+}
+checkUpdateBtn?.addEventListener("click", async () => {
+  if (!checkUpdateBtn || !updateCheckResult || checkUpdateBtn.disabled) return;
+  const originalLabel = checkUpdateBtn.textContent || "检查更新";
+  checkUpdateBtn.disabled = true;
+  checkUpdateBtn.textContent = "检查中…";
+  updateCheckResult.className = "zy-update-result hidden";
+  updateCheckResult.replaceChildren();
+  try {
+    const res = await send("checkForUpdates");
+    updateCheckResult.classList.remove("hidden");
+    if (res?.hasUpdate) {
+      const msg = document.createElement("span");
+      msg.textContent = `发现新版本 v${res.latestVersion}（当前 v${res.currentVersion}）`;
+      const links = document.createElement("div");
+      links.className = "zy-update-links";
+      const safeReleaseUrl = isSafeGithubReleaseUrl(res.releaseUrl) ? res.releaseUrl : RELEASES_PAGE_URL;
+      const isUserscript = document.documentElement?.dataset?.runtime === "userscript";
+      if (isUserscript && isSafeGithubReleaseUrl(res.userscriptUrl)) {
+        const installLink = document.createElement("a");
+        installLink.className = "zy-update-link";
+        installLink.href = res.userscriptUrl;
+        installLink.target = "_blank";
+        installLink.rel = "noopener noreferrer";
+        installLink.textContent = "一键更新脚本";
+        links.appendChild(installLink);
+      }
+      const logLink = document.createElement("a");
+      logLink.className = isUserscript ? "zy-update-link secondary" : "zy-update-link";
+      logLink.href = safeReleaseUrl;
+      logLink.target = "_blank";
+      logLink.rel = "noopener noreferrer";
+      logLink.textContent = isUserscript ? "查看更新日志" : "前往 Releases 下载新版";
+      links.appendChild(logLink);
+      updateCheckResult.append(msg, links);
+    } else {
+      updateCheckResult.classList.add("ok");
+      updateCheckResult.textContent = `✓ 已是最新版本（v${res?.currentVersion || initialManifestVersion || "0.9.13"}）`;
+    }
+  } catch (err) {
+    updateCheckResult.classList.remove("hidden");
+    updateCheckResult.classList.add("error");
+    updateCheckResult.textContent = `检查失败：${err?.message || "网络异常"}`;
+  } finally {
+    checkUpdateBtn.disabled = false;
+    checkUpdateBtn.textContent = originalLabel;
+  }
+});
 fx.bindScrollHeader(updateReadingProgress);
 fx.attachForgivingValidation();
 updateChatContextPill();

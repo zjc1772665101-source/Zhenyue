@@ -684,6 +684,13 @@
             <svg class="zy-pref-chevron" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 18 15 12 9 6"></polyline></svg>
           </button>
         </div>
+        <div id="zyVersionRow" class="zy-version-row">
+          <div class="zy-version-head">
+            <span class="zy-version-meta">当前版本 <strong id="currentVersionText">v0.9.13</strong></span>
+            <button id="checkUpdateBtn" class="ghost-btn" type="button">检查更新</button>
+          </div>
+          <div id="updateCheckResult" class="zy-update-result hidden" role="status" aria-live="polite"></div>
+        </div>
 
         <!-- 1. AI 接口 -->
         <details class="settings-accordion" id="accordionAi" open>

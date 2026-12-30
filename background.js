@@ -44,6 +44,7 @@ import {
   normalizeWebSearchConfig,
   searchWebWithProvider,
 } from "./lib/web-search.js";
+import { checkLatestRelease } from "./lib/update-check.js";
 import {
   compactTranscriptForOverview,
   validChapterCount,
@@ -1421,6 +1422,11 @@ if (typeof chrome !== "undefined" && chrome?.runtime?.onMessage) {
             return await handleTestGroqAsr(payload);
           case "testWebSearch":
             return await handleTestWebSearch(payload);
+          case "checkForUpdates": {
+            const currentVersion = chrome.runtime?.getManifest?.()?.version || "0.0.0";
+            const result = await checkLatestRelease({ currentVersion, fetchImpl: fetch });
+            return { success: true, ...result };
+          }
           case "setActiveTrack":
             await store.set(activeTrackKey(payload.bvid, payload.cid), payload.lan || "");
             return { success: true };

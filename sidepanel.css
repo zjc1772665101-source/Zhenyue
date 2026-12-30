@@ -2722,6 +2722,74 @@ input[data-valid="invalid"] { border-color: var(--danger) !important; box-shadow
 .zy-pref-status { font-style: normal; font-size: 11.5px; color: var(--paper-subtle); white-space: nowrap; }
 .zy-pref-chevron { color: var(--paper-subtle); flex: none; }
 
+/* 设置首页版本与手动更新检查行 */
+.zy-version-row {
+  margin-top: 6px;
+  padding: 10px 2px 4px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.zy-version-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.zy-version-meta {
+  font-size: 12px;
+  color: var(--paper-muted);
+  font-variant-numeric: tabular-nums;
+}
+.zy-version-meta strong {
+  color: var(--paper-ink);
+  font-weight: 600;
+}
+.zy-update-result {
+  padding: 8px 10px;
+  border-radius: 10px;
+  corner-shape: squircle;
+  border: 1px solid var(--paper-line);
+  background: var(--paper-surface);
+  color: var(--paper-ink);
+  font-size: 12px;
+  line-height: 1.5;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.zy-update-result.ok {
+  border-color: var(--accent-border-soft);
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+.zy-update-result.error {
+  border-color: rgba(217, 45, 32, 0.25);
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+.zy-update-links {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+.zy-update-link {
+  color: var(--accent);
+  font-weight: 600;
+  text-decoration: none;
+  border-bottom: 1px solid transparent;
+  transition: border-color var(--dur-fast) ease, opacity var(--dur-fast) ease;
+}
+.zy-update-link:hover {
+  border-bottom-color: currentColor;
+  opacity: 0.9;
+}
+.zy-update-link.secondary {
+  color: var(--paper-muted);
+  font-weight: 500;
+}
+
 /* 设置手风琴 */
 .settings-accordion { border-bottom: 1px solid var(--paper-line-soft); }
 .accordion-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 12px 2px; cursor: pointer; list-style: none; font-weight: 600; color: var(--paper-ink); }

@@ -10,7 +10,7 @@
 
 <p>
   <a href="https://github.com/zjc1772665101-source/Zhenyue/releases/latest">
-    <img src="https://img.shields.io/badge/release-v0.9.12-6b775c?style=flat-square" alt="Release v0.9.12" />
+    <img src="https://img.shields.io/badge/release-v0.9.13-6b775c?style=flat-square" alt="Release v0.9.13" />
   </a>
   <a href="LICENSE">
     <img src="https://img.shields.io/badge/license-MIT-8b7d6b?style=flat-square" alt="MIT License" />
@@ -116,13 +116,13 @@ Configure **4 header layouts independently** for side-docked and below-player mo
 
 | Edition | Download | Highlights | Best For |
 | :--- | :--- | :--- | :--- |
-| **Userscript (Recommended)** | [Install `zhenye.user.js`](https://github.com/zjc1772665101-source/Zhenyue/releases/latest/download/zhenye.user.js) | Single self-contained file, seamless in-place upgrades, CORS-free `GM_xmlhttpRequest` | Tampermonkey 5.3+ users |
-| **Chrome / Edge Extension** | [Download `zhenye-v0.9.12.zip`](https://github.com/zjc1772665101-source/Zhenyue/releases/latest) | Native browser extension directory | Users who prefer not to use a script manager |
+| **Userscript (Recommended)** | [Install `zhenye.user.js`](https://github.com/zjc1772665101-source/Zhenyue/releases/latest/download/zhenye.user.js) | Single self-contained file, lightweight `zhenye.meta.js` auto-update & manual update check, CORS-free `GM_xmlhttpRequest` | Tampermonkey 5.3+ users |
+| **Chrome / Edge Extension** | [Download `zhenye-v0.9.13.zip`](https://github.com/zjc1772665101-source/Zhenyue/releases/latest) | Native browser extension directory with manual update check in Settings | Users who prefer not to use a script manager |
 
 1. **Userscript**: Click the direct link above, or import `zhenye.user.js` from Tampermonkey (*Dashboard → Utilities → Import from file*).
    - If Chrome does not run userscripts, enable **Allow User Scripts** (or Developer Mode) on Tampermonkey's extension details page.
-   - **Seamless Upgrades**: The internal name (`帧页 · 视频阅读台`) and namespace (`local.zhenye.video-reader`) remain unchanged, preserving all settings, API keys, and notes across upgrades.
-2. **Extension**: Download and extract `zhenye-v0.9.12.zip` from [GitHub Releases](https://github.com/zjc1772665101-source/Zhenyue/releases/latest), open `chrome://extensions` (or `edge://extensions`), enable **Developer Mode**, and click **Load unpacked**.
+   - **Seamless Auto-Updates**: The internal name (`帧页 · 视频阅读台`) and namespace (`local.zhenye.video-reader`) remain unchanged; `@updateURL` (lightweight `zhenye.meta.js`) and `@downloadURL` enable native Tampermonkey updates while preserving all settings, API keys, and notes.
+2. **Extension**: Download and extract `zhenye-v0.9.13.zip` from [GitHub Releases](https://github.com/zjc1772665101-source/Zhenyue/releases/latest), open `chrome://extensions` (or `edge://extensions`), enable **Developer Mode**, and click **Load unpacked**.
 
 ---
 
@@ -172,8 +172,8 @@ npm test                 # Core regression (214 tests), comments & navigation su
 npm run test:userscript  # Userscript adapter & AI protocol suite (67 tests)
 node --test tests/*.test.js
 
-npm run userscript       # Build dist/zhenye.user.js
-npm run package          # Package dist/zhenye-v0.9.12.zip (strict git ls-files allowlist; excludes docs/)
+npm run userscript       # Build dist/zhenye.user.js and lightweight dist/zhenye.meta.js
+npm run package          # Package dist/zhenye-v0.9.13.zip (strict git ls-files allowlist; excludes docs/)
 ```
 
 > All screenshots and GIFs were captured directly from the real built `dist/zhenye.user.js` bundle using synthetic offline media and fixtures—zero external API calls were made.

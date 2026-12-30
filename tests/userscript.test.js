@@ -1,11 +1,14 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
+import { readFile, mkdtemp, rm } from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
 import { runInNewContext } from "node:vm";
 import { createUserscriptStorage, createDataBackup, parseDataBackup, mergeRestoredData, applyDataSafely, STORAGE_PREFIX } from "../userscript/storage.js";
 import { createUserscriptFetch, RESOURCE_PREFIX } from "../userscript/network.js";
 import { createChromeBridge } from "../userscript/bridge.js";
 import { downloadBiliAudio } from "../background.js";
+import { buildUserscript, USERSCRIPT_VERSION } from "../scripts/build-userscript.mjs";
 
 const copy = value => value === undefined ? undefined : structuredClone(value);
 function gmFixture() {
@@ -275,7 +278,8 @@ test("消息桥路由后台/内容/侧栏，支持异步回复与广播且不递
   const storage = createUserscriptStorage(fixture.instance("test"));
   let opened = false;
   const tabs = [];
-  const bridge = createChromeBridge({ storage, openPanel: () => { opened = true; }, openTab: url => tabs.push(url), getCurrentUrl: () => "https://www.bilibili.com/video/BV1xx411c7mD" });
+  const bridge = createChromeBridge({ storage, openPanel: () => { opened = true; }, openTab: url => tabs.push(url), getCurrentUrl: () => "https://www.bilibili.com/video/BV1xx411c7mD", version: "0.9.13" });
+  assert.equal(bridge.sidepanel.runtime.getManifest().version, "0.9.13");
   bridge.background.runtime.onMessage.addListener((message, _sender, reply) => {
     queueMicrotask(() => reply({ action: message.action })); return true;
   });
@@ -408,4 +412,34 @@ test("没有 AbortSignal 的请求也有总超时并取消 GM", async () => {
   const fetch = createUserscriptFetch(() => ({ abort() { aborted = true; } }), {}, { timeoutMs: 10 });
   await assert.rejects(fetch("https://api.example.com/v1"), { name: "TimeoutError" });
   assert.equal(aborted, true);
+});
+
+test("buildUserscript 生成带自动更新头与内联图标的脚本和轻量 meta.js", async () => {
+  const tmpDir = await mkdtemp(path.join(os.tmpdir(), "zhenye-build-test-"));
+  try {
+    const out = path.join(tmpDir, "zhenye.user.js");
+    const built = await buildUserscript({ outfile: out });
+    assert.equal(built.version, USERSCRIPT_VERSION);
+    assert.ok(built.metaOutfile.endsWith("zhenye.meta.js"));
+    assert.ok(built.metaBytes > 0 && built.metaBytes < 2048);
+
+    const userText = await readFile(built.outfile, "utf8");
+    const metaText = await readFile(built.metaOutfile, "utf8");
+    for (const token of [
+      "// @name         帧页 · 视频阅读台",
+      "// @namespace    local.zhenye.video-reader",
+      `// @version      ${USERSCRIPT_VERSION}`,
+      "// @homepageURL  https://github.com/zjc1772665101-source/Zhenyue",
+      "// @supportURL   https://github.com/zjc1772665101-source/Zhenyue/issues",
+      "// @updateURL    https://github.com/zjc1772665101-source/Zhenyue/releases/latest/download/zhenye.meta.js",
+      "// @downloadURL  https://github.com/zjc1772665101-source/Zhenyue/releases/latest/download/zhenye.user.js",
+    ]) {
+      assert.ok(userText.includes(token), `user.js missing ${token}`);
+      assert.ok(metaText.includes(token), `meta.js missing ${token}`);
+    }
+    assert.ok(userText.includes("// @icon         data:image/png;base64,"));
+    assert.ok(!metaText.includes("// @icon"));
+  } finally {
+    await rm(tmpDir, { recursive: true, force: true });
+  }
 });

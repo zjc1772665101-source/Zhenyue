@@ -10,7 +10,7 @@ function createEvent() {
 }
 
 /** 三个扩展上下文在脚本闭包内通信；不向网页暴露可调用的 AI/存储桥。 */
-export function createChromeBridge({ storage, openPanel, openTab, getCurrentUrl, queryLocalFonts }) {
+export function createChromeBridge({ storage, openPanel, openTab, getCurrentUrl, queryLocalFonts, version = "" }) {
   const endpoints = Object.fromEntries(["background", "content", "sidepanel"].map(role => [role, createEvent()]));
   const currentTab = () => ({ id: 1, windowId: 1, active: true, url: getCurrentUrl() });
   const deliver = (target, message, senderRole) => new Promise((resolve, reject) => {
@@ -34,6 +34,7 @@ export function createChromeBridge({ storage, openPanel, openTab, getCurrentUrl,
     runtime: {
       onMessage: endpoints[role],
       getURL(path) { return RESOURCE_PREFIX + path; },
+      getManifest() { return { version }; },
       sendMessage(message) {
         return deliver(role === "background" ? "sidepanel" : "background", message, role);
       },

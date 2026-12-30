@@ -3,7 +3,10 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { build } from "esbuild";
 
-export const USERSCRIPT_VERSION = "0.9.12";
+export const USERSCRIPT_VERSION = "0.9.13";
+const REPO_URL = "https://github.com/zjc1772665101-source/Zhenyue";
+const UPDATE_META_URL = `${REPO_URL}/releases/latest/download/zhenye.meta.js`;
+const UPDATE_DOWNLOAD_URL = `${REPO_URL}/releases/latest/download/zhenye.user.js`;
 const defaultRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
 function replaceOnce(source, from, to) {
@@ -145,47 +148,66 @@ export async function buildUserscript({ root = defaultRoot, outfile = path.join(
   const comments = await bundle(root, "comments.js");
   const main = await bundle(root, "userscript/main.js");
   const wrap = code => `function(env) { const {chrome, fetch, document, window, navigator, pageWindow, isPanelOpen} = env;\n${code}\nreturn __bundle;\n}`;
-  const header = `// ==UserScript==
-// @name         帧页 · 视频阅读台
-// @namespace    local.zhenye.video-reader
-// @version      ${USERSCRIPT_VERSION}
-// @description  字幕/双语翻译、AI概览、流式问答、时间戳笔记、历史、Groq字幕、排版与备份
-// @author       Bili Digest contributors
-// @license      MIT
-// @match        https://www.bilibili.com/*
-// @match        https://bilibili.com/*
-// @run-at       document-idle
-// @noframes
-// @grant        unsafeWindow
-// @grant        GM_getValue
-// @grant        GM_setValue
-// @grant        GM_deleteValue
-// @grant        GM_listValues
-// @grant        GM_addValueChangeListener
-// @grant        GM_removeValueChangeListener
-// @grant        GM_xmlhttpRequest
-// @grant        GM_setClipboard
-// @grant        GM_openInTab
-// @grant        GM_registerMenuCommand
-// @connect      bilibili.com
-// @connect      hdslb.com
-// @connect      bilivideo.com
-// @connect      bilivideo.cn
-// @connect      api.cline.bot
-// @connect      api.deepseek.com
-// @connect      api.openai.com
-// @connect      api.groq.com
-// @connect      api.anthropic.com
-// @connect      api.siliconflow.cn
-// @connect      localhost
-// @connect      127.0.0.1
-// @connect      *
-// ==/UserScript==
-`;
+  const icon48Base64 = (await readFile(path.join(root, "icons", "icon48.png"))).toString("base64");
+  const iconDataUrl = `data:image/png;base64,${icon48Base64}`;
+  const baseHeaderLines = [
+    "// ==UserScript==",
+    "// @name         帧页 · 视频阅读台",
+    "// @namespace    local.zhenye.video-reader",
+    `// @version      ${USERSCRIPT_VERSION}`,
+    "// @description  字幕/双语翻译、AI概览、流式问答、时间戳笔记、历史、Groq字幕、排版与备份",
+    "// @author       Bili Digest contributors",
+    "// @license      MIT",
+    `// @homepageURL  ${REPO_URL}`,
+    `// @supportURL   ${REPO_URL}/issues`,
+    `// @updateURL    ${UPDATE_META_URL}`,
+    `// @downloadURL  ${UPDATE_DOWNLOAD_URL}`,
+    "// @match        https://www.bilibili.com/*",
+    "// @match        https://bilibili.com/*",
+    "// @run-at       document-idle",
+    "// @noframes",
+    "// @grant        unsafeWindow",
+    "// @grant        GM_getValue",
+    "// @grant        GM_setValue",
+    "// @grant        GM_deleteValue",
+    "// @grant        GM_listValues",
+    "// @grant        GM_addValueChangeListener",
+    "// @grant        GM_removeValueChangeListener",
+    "// @grant        GM_xmlhttpRequest",
+    "// @grant        GM_setClipboard",
+    "// @grant        GM_openInTab",
+    "// @grant        GM_registerMenuCommand",
+    "// @connect      bilibili.com",
+    "// @connect      hdslb.com",
+    "// @connect      bilivideo.com",
+    "// @connect      bilivideo.cn",
+    "// @connect      api.github.com",
+    "// @connect      github.com",
+    "// @connect      api.cline.bot",
+    "// @connect      api.deepseek.com",
+    "// @connect      api.openai.com",
+    "// @connect      api.groq.com",
+    "// @connect      api.anthropic.com",
+    "// @connect      api.siliconflow.cn",
+    "// @connect      localhost",
+    "// @connect      127.0.0.1",
+    "// @connect      *",
+  ];
+  const metaHeader = `${baseHeaderLines.join("\n")}\n// ==/UserScript==\n`;
+  const header = `${baseHeaderLines.join("\n")}\n// @icon         ${iconDataUrl}\n// ==/UserScript==\n`;
   const result = `${header}\n/* Bili Digest (MIT). Self-contained port: no remote executable dependencies.\n${license.replaceAll('*/', '* /')}\nOriginal MiSans font license:\n${fontLicense.replaceAll('*/', '* /')}\n*/\n(function() {\n'use strict';\nconst ASSETS = ${JSON.stringify(assets)};\nconst FEATURES = { background: ${wrap(background)}, content: ${wrap(contentAdapted)}, sidepanel: ${wrap(sidepanel)}, comments: ${wrap(comments)} };\n${main}\n})();\n`;
+  const metaOutfile = /\.user\.js$/i.test(outfile) ? outfile.replace(/\.user\.js$/i, ".meta.js") : `${outfile}.meta.js`;
   await mkdir(path.dirname(outfile), { recursive: true });
   await writeFile(outfile, result, "utf8");
-  return { outfile, bytes: Buffer.byteLength(result), embeddedFonts: Object.keys(assets.fontFiles).length, version: USERSCRIPT_VERSION };
+  await writeFile(metaOutfile, metaHeader, "utf8");
+  return {
+    outfile,
+    metaOutfile,
+    bytes: Buffer.byteLength(result),
+    metaBytes: Buffer.byteLength(metaHeader),
+    embeddedFonts: Object.keys(assets.fontFiles).length,
+    version: USERSCRIPT_VERSION,
+  };
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
