@@ -1,59 +1,188 @@
+<div align="center">
+
+<img src="icons/icon128.png" width="76" alt="Zhenyue logo" />
+
 # 帧阅 · Zhenyue
 
 **把 B 站视频读成一页有纸感、可提问、可圈记的伴读工作台。**
 
-打开视频就能读原生字幕与记笔记，不必先注册服务或配置 API Key；按需连接任意 OpenAI / DeepSeek / Anthropic 兼容端点即可启用双语翻译、流式 AI 提纲、视频问答与 Groq Whisper 语音转写。
+**简体中文** · [English](README.en.md)
 
-> 说明：油猴脚本与 Chrome 扩展内部名称保持为「帧页 · 视频阅读台」（命名空间 `local.zhenye.video-reader`），以确保既有用户直接覆盖升级时不丢失本地数据与设置。
+<p>
+  <a href="https://github.com/zjc1772665101-source/Zhenyue/releases/latest">
+    <img src="https://img.shields.io/badge/release-v0.9.12-6b775c?style=flat-square" alt="Release v0.9.12" />
+  </a>
+  <a href="LICENSE">
+    <img src="https://img.shields.io/badge/license-MIT-8b7d6b?style=flat-square" alt="MIT License" />
+  </a>
+  <img src="https://img.shields.io/badge/platform-Userscript%20%7C%20Chrome%20%7C%20Edge-5a665f?style=flat-square" alt="Userscript and Chrome/Edge" />
+  <img src="https://img.shields.io/badge/privacy-Local--First%20%C2%B7%20Zero%20Telemetry-4f5d54?style=flat-square" alt="Local-First and Zero Telemetry" />
+</p>
 
-## 核心特性（v0.9.12）
+<p>
+  <a href="#30-秒安装">30 秒安装</a> ·
+  <a href="#动态交互演示">交互演示</a> ·
+  <a href="#视觉与细节画廊">界面画廊</a> ·
+  <a href="#功能矩阵">功能矩阵</a> ·
+  <a href="#隐私与安全">隐私与安全</a> ·
+  <a href="#本地开发与测试">本地开发</a>
+</p>
 
-### 1. 纸感与 ArcMD 空间美学
-- **2D 自由多点调色盘与预设色板**：内置 4 页精选色板（默认低饱和「复古」色系），支持 1–3 色自定义自由渐变、波浪浓淡条与 128×128 真像素颗粒旋钮。
-- **非纯白纸面与双纸感模式**：提供象牙宣、古籍黄、竹青纸、素矿石 4 款浅/深纸面，支持「外框 + 正文 / 仅外框」两种纸感范围切换与超椭圆圆角（`corner-shape: squircle`）。
+<br />
 
-### 2. 伴读布局与丝滑交互
-- **极简短胶囊常驻入口**：首屏懒挂载、零提前网络请求，绝不向 B 站 Vue 管理的 DOM 插入节点；下方停靠折叠态以文档绝对坐标刚性钉在三连栏空位，上下滑动零漂移，点赞/投币/收藏/转发按钮完全正常。
-- **拖拽磁吸双向切换停靠**：把自由卡片或胶囊拖入视频下方热区自动吸附为下方阅读区（预览槽位于三连栏正下方不遮挡按钮），从下方拖离自动切回自由卡片模式；可在设置中关闭磁吸以保留传统拖拽与自定义偏移。
-- **4 档顶栏与独立配置**：提供「标准 / 合并两行 / 极简单行 / 最简（无框浅色符号 + 右键快捷菜单）」4 种形态，**右侧停靠与视频下方停靠可分别独立配置**，并内置「帧页默认 / 经典完整」一键预设。
-- **独立的打开/展开策略与外侧自动最小化**：可为「右侧 / 自由」与「视频下方」分别设置「跟随上次状态 / 每次最小化 / 每次展开」，并默认开启点击面板外侧自动收起为小胶囊。
-- **原生 120Hz 边界滚轮链**：使用 `overflow: clip` 保留超椭圆裁切并恢复 Chromium 原生 Scroll Chaining，面板内滚动到顶/底后继续滚动即可等幅、顺滑地驱动 B 站页面。
+<img src="docs/media/hero-workspace.png" width="100%" alt="帧阅深色伴读工作台首屏效果：电影感视频页搭配右侧苔原橄榄与象牙宣纸感双栏提纲卡片" />
 
-### 3. 阅读与 AI 学习全链路
-- **字幕阅读与双语**：原生字幕拉取、分 P 与轨道切换、搜索、自动跟随播放、点击跳播、单句解释与复制导出。
-- **流式 AI 提纲**：单颗紧凑推理档位胶囊（思考深度 + GPT Fast 极速模式按模型自动守卫），支持切到提纲页自动生成并隐藏冗余按钮。
-- **无字幕转写（Groq Whisper）**：仅在手动点击生成时下载音轨并直传 Groq，支持多把 API Key 池自动轮换与故障冷却。
-- **流式视频问答**：基于字幕严谨回答，可按需开启 Exa / Tavily 联网搜索补充实时资料。
-- **时间戳笔记与定制导航**：在笔记写作区、字幕操作菜单与命令面板内置「一键标记此刻」及 AI 润色；默认 6 页签全开（字幕 / 提纲 / 问答 / 笔记 / 评论 / 设置），可在设置中自由勾选显隐、拖拽或上下调整顺序，并自定义启动模块。
-- **本地历史与完整迁移**：所有数据均存本地，支持完整备份（默认排除密钥）、合并恢复与一键撤销上次恢复。
+<sub>*打开视频即可阅读原生字幕与记笔记，不必先注册服务或配置 API Key；按需接入任意 OpenAI / DeepSeek / Anthropic 兼容接口。*</sub>
 
-## 安装方式（二选一，不要同开）
+</div>
 
-前往 [GitHub Releases](https://github.com/zjc1772665101-source/Zhenyue/releases/latest) 下载对应产物：
+<br />
 
-1. **油猴版（推荐）**：下载 `zhenye.user.js`，在 Tampermonkey（建议 5.3+）的「管理面板 → 实用工具 → 从文件导入」中选择文件并确认安装。
-   - 若 Chrome 未执行脚本，请在 Tampermonkey 扩展详情开启「允许用户脚本」或浏览器开发者模式。
-   - 升级时直接覆盖导入即可保留全部设置、笔记与缓存，无需卸载旧版本。
-2. **Chrome / Edge 扩展版**：下载 `zhenye-v0.9.12.zip` 并解压，在浏览器扩展管理页开启「开发者模式」→「加载已解压的扩展程序」，选择包含 `manifest.json` 的目录。
+## 一眼看懂「帧阅」
 
-> 隐私与安全：项目无自有后端、无遥测统计、不读取或导出 B 站 Cookie，AI/ASR 请求仅发往你自行配置的接口地址。详见 [PRIVACY.md](PRIVACY.md) 与 [SECURITY.md](SECURITY.md)。
+- **打开即读，无需先配 Key**：原生字幕拉取、时间戳跳播、搜索跟随与本地笔记开箱即用；AI 翻译、流式提纲、视频问答与 Groq Whisper 转写按需开启。
+- **真正耐看的纸感美学**：移植自 ArcMD 的 128×128 真像素颗粒纹理与 4 款非纯白纸面（象牙宣 / 古籍黄 / 竹青纸 / 素矿石），配合超椭圆圆角（`corner-shape: squircle`），告别刺眼纯白与廉价浮窗。
+- **零侵入磁吸伴读**：独立封闭 Shadow DOM，绝不向 B 站 Vue DOM 插入节点；自由卡片与视频下方阅读区双向磁吸切换，收起时短胶囊安静贴在「稿件举报」左侧 `14px`。
+- **完整学习与复习闭环**：双语字幕、章节提纲、带时间戳引用问答、一键「标记此刻」笔记、全局命令面板（`Ctrl+K`）、多 Key 自动轮换与本地无损备份迁移。
 
-## 本地开发、构建与测试
+---
+
+## 动态交互演示
+
+### 自由卡片 ↔ 视频下方磁吸停靠 · 三连栏短胶囊
+
+拖动手柄进入视频下方热区即自动吸附为**下方最简阅读区**；收起时回到「稿件举报」左侧 `14px` 刚性跟随页面滚动；再次拖离立即恢复自由悬浮卡片。
+
+<p align="center">
+  <img src="docs/media/demo-magnetic-dock.gif" width="92%" alt="拖拽磁吸双向切换停靠与稿件举报左侧短胶囊滚动固定演示" />
+</p>
+
+<br />
+
+### 实时纸感调色 · 伴读学习闭环
+
+<table>
+  <tr>
+    <th width="50%" align="center">ArcMD 空间调色与纸面颗粒</th>
+    <th width="50%" align="center">字幕 → 提纲 → 问答 → 笔记 → 命令面板</th>
+  </tr>
+  <tr>
+    <td align="center">
+      <img src="docs/media/demo-theme-studio.gif" width="88%" alt="2D 自由调色盘、复古预设色板、纸面预设与深浅色实时切换演示" />
+    </td>
+    <td align="center">
+      <img src="docs/media/demo-study-flow.gif" width="88%" alt="双语字幕、流式提纲、推理档位浮层、问答、笔记与命令面板流畅切换演示" />
+    </td>
+  </tr>
+  <tr>
+    <td align="center"><sub>4 页预设色板、1–3 色 2D 自由渐变、波浪浓淡条与真像素颗粒旋钮，浅深双色即时预览。</sub></td>
+    <td align="center"><sub>单行提纲顶栏内嵌紧凑推理胶囊（思考深度 + GPT Fast 守卫），高频操作一键直达。</sub></td>
+  </tr>
+</table>
+
+---
+
+## 视觉与细节画廊
+
+### 1. 深浅双主题与非纯白纸面
+
+左侧为 **浅色 · 暖砂陶 × 象牙宣** 双栏提纲，右侧为 **深色 · 苔原橄榄 × 象牙宣** 外观工作室；支持「外框 + 正文 / 仅外框」双纸感范围切换。
+
+<p align="center">
+  <img src="docs/media/showcase-dual-theme.png" width="100%" alt="浅色与深色双主题对比：双栏提纲与 ArcMD 2D 调色盘设置界面" />
+</p>
+
+### 2. 一站式伴读学习三件套
+
+**双语字幕**（自动跟随高亮 + 原文/译文切换） · **流式视频问答**（可点时间戳锚点 + 按需联网搜索） · **时间戳笔记**（一键标记此刻 + AI 润色 + 跨分 P 管理）。
+
+<p align="center">
+  <img src="docs/media/showcase-study-suite.png" width="100%" alt="双语字幕、流式视频问答与时间戳笔记三联展示" />
+</p>
+
+### 3. 最简模式右键菜单 & 「稿件举报」左侧短胶囊
+
+**右侧停靠与视频下方停靠可分别独立配置 4 档顶栏**（标准 / 合并两行 / 极简单行 / 最简）。下方默认使用**最简无框浅色符号**，右键面板即可直切页签、顶栏形态与功能；收起后极简短胶囊稳稳停靠在「稿件举报」左侧 `14px`，点赞 / 投币 / 收藏 / 转发完全正常。
+
+<p align="center">
+  <img src="docs/media/showcase-below-and-capsule.png" width="100%" alt="视频下方最简模式右键快捷菜单与三连栏稿件举报左侧极简短胶囊特写" />
+</p>
+
+---
+
+## 30 秒安装
+
+**二选一即可，请勿同时启用油猴版与扩展版。**
+
+| 版本 | 下载入口 | 特点 | 适合人群 |
+| :--- | :--- | :--- | :--- |
+| **油猴版（推荐）** | [一键安装 `zhenye.user.js`](https://github.com/zjc1772665101-source/Zhenyue/releases/latest/download/zhenye.user.js) | 单文件免解压，覆盖导入无损保留数据，支持 `GM_xmlhttpRequest` 无 CORS 阻断 | 已安装 Tampermonkey 5.3+ 的用户 |
+| **Chrome / Edge 扩展版** | [下载 `zhenye-v0.9.12.zip`](https://github.com/zjc1772665101-source/Zhenyue/releases/latest) | 原生扩展形态，离线目录加载 | 不想安装脚本管理器的用户 |
+
+1. **油猴版**：点击上方直链，或在 Tampermonkey「管理面板 → 实用工具 → 从文件导入」选择 `zhenye.user.js`。
+   - 若 Chrome 未执行脚本，请在 Tampermonkey 扩展详情中开启「允许用户脚本」或浏览器开发者模式。
+   - **平滑升级**：保持内部名称 `帧页 · 视频阅读台` 与命名空间 `local.zhenye.video-reader` 不变，从旧版本覆盖导入即可保留全部设置、API Key 与笔记。
+2. **扩展版**：前往 [Releases 页面](https://github.com/zjc1772665101-source/Zhenyue/releases/latest) 下载并解压 `zhenye-v0.9.12.zip`，打开 `chrome://extensions`（或 `edge://extensions`）开启「开发者模式」→「加载已解压的扩展程序」，选择含 `manifest.json` 的目录。
+
+---
+
+## 功能矩阵
+
+| 模块 | 核心能力 |
+| :--- | :--- |
+| **伴读布局** | 自由悬浮 / 视频下方双向磁吸、原生 120Hz 边界滚轮链（`overflow: clip`）、点击外侧自动最小化、自由位置记忆与滚动避让播放器、极简短胶囊 / 标准标题条双模式、6 页签自定义显隐与排序 |
+| **字幕与双语** | 原生字幕拉取、分 P 与轨道切换、自动跟随、点击跳播、关键词搜索、中英双语翻译、隐藏原文、单句解释、复制与导出 |
+| **流式 AI 提纲** | 内容概要、关键要点、高密度章节导航、金句摘录（一键存笔记）、单颗紧凑推理胶囊（思考深度 + GPT Fast 极速守卫）、切到提纲页自动生成 |
+| **语音转写（ASR）** | 仅在手动触发时下载音轨并直传 Groq Whisper，支持多 Key 池自动轮换与故障冷却、主备音轨回退与超时保护 |
+| **视频问答** | 基于字幕的流式严谨问答、可点击 `mm:ss` 跳转、代码复制、可选 Exa / Tavily 联网搜索补充实时资料 |
+| **笔记与历史** | 笔记写作区 / 字幕菜单 / 命令面板「一键标记此刻」、AI 润色、行内编辑、分 P / 全视频 / 全部范围切换、本地观看历史与完整备份撤销 |
+
+<details>
+<summary><b>展开查看：支持的模型生态、多 Key 池与常用快捷键</b></summary>
+
+- **LLM 接口**：支持任意 OpenAI Compatible / DeepSeek / Anthropic 端点（含本机回环 HTTP）；内置思考等级控制（`off` / `low` / `medium` / `high` / `xhigh` / `max` / `default`），`service_tier: "fast"` 仅对 GPT / OpenAI 推理系列自动开放并支持 400 回退 `priority`。
+- **多 API Key 轮换**：LLM 与 Groq Whisper 均支持多把 Key 粘贴拆分去重，遇 `429` 或限流错误自动切换下一把并记录冷却顺序。
+- **联网检索**：按需配置 Exa 或 Tavily，问答时清晰区分字幕内观点与网页补充来源。
+- **快捷交互**：
+  - `Ctrl+K`（macOS `⌘K`）：打开全局命令面板
+  - `N`：快捷打开/定位时间戳笔记
+  - `Ctrl+Enter`：在笔记写作区快速保存
+  - `Esc`：关闭浮层、右键菜单或命令面板
+  - 右键最简模式面板：唤出页签与顶栏形态快捷菜单
+
+</details>
+
+---
+
+## 隐私与安全
+
+- **无自有后端、无遥测、无账号体系**：不收集任何浏览记录或使用统计。
+- **不读取或导出 B 站 Cookie**：原生字幕与音轨请求仅由浏览器自身会话发起，API Key 仅保存在本机扩展或油猴独立存储中（不写入 B 站 `localStorage`）。
+- **备份默认排除密钥**：导出完整数据或设置备份时默认剔除 API Key，支持合并恢复与一键撤销上次恢复。
+- 详见 [PRIVACY.md](PRIVACY.md) 与 [SECURITY.md](SECURITY.md)。
+
+---
+
+## 本地开发与测试
 
 ```bash
 npm install
 npm run check            # 静态资源与 60 个 JS 文件语法检查
-npm test                 # 核心回归、评论与导航测试
-npm run test:userscript  # 油猴适配与 AI 通信测试
+npm test                 # 核心回归（214 项）、评论与导航测试
+npm run test:userscript  # 油猴适配与 AI 通信测试（67 项）
 node --test tests/*.test.js
 
 npm run userscript       # 构建 dist/zhenye.user.js
-npm run package          # 打包 dist/zhenye-v0.9.12.zip（基于 git ls-files）
+npm run package          # 打包 dist/zhenye-v0.9.12.zip（严格基于 git ls-files 白名单，自动排除 docs/）
 ```
+
+> 所有展示截图与动图均由真实构建的 `dist/zhenye.user.js` 离线合成拍摄，未调用任何外部模型接口。
+
+---
 
 ## 开源协议与致谢
 
 - 本项目基于 **MIT License** 开源，详见 [LICENSE](LICENSE)。
-- 上游功能基线致谢 [B-LIPSTICK/bili-digest](https://github.com/B-LIPSTICK/bili-digest)（提交 `4084d9df7c468734efebab7428bc21523dff80ae`），在其字幕提取、ASR、缓存与备份基础上全面重构交互与伴读体验。
-- 空间配色与真像素颗粒设计灵感致谢 [ArcMD](https://github.com/Ciao1019/ArcMD)（MIT）。
+- 上游功能基线致谢 [B-LIPSTICK/bili-digest](https://github.com/B-LIPSTICK/bili-digest)（提交 `4084d9df7c468734efebab7428bc21523dff80ae`），在其字幕提取、ASR、缓存与备份基础上全面重构视觉美学、停靠交互与伴读体验。
+- 空间配色、2D 多点调色盘与 128×128 真像素颗粒灵感致谢 [ArcMD](https://github.com/Ciao1019/ArcMD)（MIT）。
 - 内置与附带字体（Stack Sans、MiSans）各自保留原许可证文件。
